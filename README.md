@@ -7,7 +7,7 @@
 [![Streaming](https://img.shields.io/badge/Video%20IPC-FFmpeg%20%2F%20libx264-red?logo=ffmpeg&logoColor=white)](https://ffmpeg.org/)
 [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)](#)
 [![Tests](https://img.shields.io/badge/Tests-14%2F14%20Passing-brightgreen)](#automated-testing--verification)
-[![License](https://img.shields.io/badge/License-MIT%20%2F%20Apache--2.0-blue.svg)](#)
+[![License](https://img.shields.io/badge/License-MIT-blue.svg)](#)
 
 A high-performance creative coding studio and procedural video synthesis suite built in native Rust. **Video-Solver** deconstructs static images and dynamic video streams into **52 distinct mathematical, physical, and geometric puzzle simulations**, animating their resolution in real time at **60 FPS** or exporting cinematic **H.264 MP4** and animated **GIF** media via pipe IPC streaming.
 

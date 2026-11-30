@@ -1,7 +1,25 @@
 [package]
 name = "video-solver"
-version = "1.0.1"
+version = "1.0.2"
 edition = "2021"
+description = "Generative algorithmic puzzle and video synthesis engine in Rust"
+license = "MIT"
+repository = "https://github.com/loud-thunder/video-solver"
+readme = "README.md"
+keywords = ["video", "puzzle", "generative", "egui", "simulation"]
+categories = ["multimedia::video", "rendering", "graphics", "simulation"]
+
+[lints.clippy]
+approx_constant = "allow"
+assign_op_pattern = "allow"
+cast_abs_to_unsigned = "allow"
+collapsible_if = "allow"
+excessive_precision = "allow"
+manual_checked_ops = "allow"
+manual_is_multiple_of = "allow"
+needless_range_loop = "allow"
+question_mark = "allow"
+too_many_arguments = "allow"
 
 [dependencies]
 eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
@@ -13,3 +31,4 @@ rayon = "1.10"
 rfd = "0.15"
 gif = "0.13"
 anyhow = "1.0"
+
