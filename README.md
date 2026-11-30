@@ -219,6 +219,43 @@ $$
 
 ## 🚀 Quickstart
 
+### Installation on macOS
+
+#### Quick Install (One-Liner)
+Download the pre-compiled macOS (Apple Silicon arm64) binary directly from GitHub Releases into `~/.local/bin`:
+
+```bash
+mkdir -p ~/.local/bin && \
+curl -fsSL https://github.com/loud-thunder/video-solver/releases/download/v1.0.1/video-solver -o ~/.local/bin/video-solver && \
+chmod +x ~/.local/bin/video-solver
+```
+
+#### PATH Setup
+Ensure `~/.local/bin` is included in your shell `$PATH`. If it isn't already, add it to your `~/.zshrc` (or `~/.bashrc`):
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+#### macOS Gatekeeper Note
+Because the standalone binary is distributed directly from GitHub releases without an Apple Developer ID notarization ticket, macOS Gatekeeper may flag it on first launch. If you encounter an "unidentified developer" prompt, clear the quarantine attribute:
+
+```bash
+xattr -d com.apple.quarantine ~/.local/bin/video-solver
+```
+
+#### Building from Source
+Alternatively, you can compile the latest release directly from source using the Rust toolchain:
+
+```bash
+git clone https://github.com/loud-thunder/video-solver.git
+cd video-solver
+cargo build --release
+```
+The resulting optimized binary will be located at `target/release/video-solver`.
+
+---
+
 ### Prerequisites
 - [Rust toolchain](https://rustup.rs/) (edition 2021 or newer)
 - [FFmpeg](https://ffmpeg.org/) (required for video export and video texture decoding)
