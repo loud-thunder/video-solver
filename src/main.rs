@@ -11,8 +11,8 @@ use eframe::egui;
 use puzzle::drawing::SampleImageType;
 use puzzle::{PuzzleKind, TimingConfig};
 use video::{
-    export_video, export_video_media, load_video_from_path, ExportJobConfig, ExportProgress,
-    SourceMedia, VideoFormat, VideoLoopMode,
+    export_video, export_video_media, load_video_from_path, CompressionPreset, ExportJobConfig,
+    ExportProgress, SourceMedia, VideoFormat, VideoLoopMode,
 };
 
 fn main() -> anyhow::Result<()> {
@@ -135,6 +135,8 @@ fn run_automated_verification() -> anyhow::Result<()> {
         height: 320,
         timing: timing.clone(),
         puzzle_kind: PuzzleKind::JigsawClassic,
+        compression: CompressionPreset::default(),
+        use_hw_accel: false,
     };
 
     let progress = ExportProgress::new(timing.total_frames());
@@ -166,6 +168,8 @@ fn run_automated_verification() -> anyhow::Result<()> {
         height: 320,
         timing: rollback_timing.clone(),
         puzzle_kind: PuzzleKind::JigsawClassic,
+        compression: CompressionPreset::default(),
+        use_hw_accel: false,
     };
     let rollback_progress = ExportProgress::new(rollback_timing.total_frames());
     export_video(&img, &rollback_config, rollback_progress)?;
@@ -186,6 +190,8 @@ fn run_automated_verification() -> anyhow::Result<()> {
             ..timing.clone()
         },
         puzzle_kind: PuzzleKind::RotatingTiles,
+        compression: CompressionPreset::default(),
+        use_hw_accel: false,
     };
 
     let gif_progress = ExportProgress::new(15);
@@ -224,6 +230,8 @@ fn run_automated_verification() -> anyhow::Result<()> {
             seed: 42,
         },
         puzzle_kind: PuzzleKind::JigsawClassic,
+        compression: CompressionPreset::default(),
+        use_hw_accel: false,
     };
     let vid_loop_prog = ExportProgress::new(vid_loop_config.timing.total_frames());
     export_video_media(&imported_media, &vid_loop_config, vid_loop_prog)?;
@@ -240,6 +248,8 @@ fn run_automated_verification() -> anyhow::Result<()> {
         height: 320,
         timing: vid_loop_config.timing.clone(),
         puzzle_kind: PuzzleKind::TileSwap,
+        compression: CompressionPreset::default(),
+        use_hw_accel: false,
     };
     let vid_bounce_prog = ExportProgress::new(vid_bounce_config.timing.total_frames());
     export_video_media(&imported_media, &vid_bounce_config, vid_bounce_prog)?;
@@ -368,6 +378,8 @@ fn run_cli_export(args: &[String]) -> anyhow::Result<()> {
         height: media.height(),
         timing,
         puzzle_kind: kind,
+        compression: CompressionPreset::default(),
+        use_hw_accel: false,
     };
 
     let progress = ExportProgress::new(config.timing.total_frames());
