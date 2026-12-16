@@ -317,6 +317,7 @@ impl eframe::App for VideoSolverApp {
 
                     // SECTION 1: Image & Video Source
                     ui.group(|ui| {
+                        ui.set_min_width(ui.available_width());
                         ui.heading("🖼 Media Source (Image or Video)");
                         ui.horizontal_wrapped(|ui| {
                             if ui.button("📂 Load Image...").clicked() {
@@ -420,14 +421,14 @@ impl eframe::App for VideoSolverApp {
                                 ui.selectable_value(
                                     &mut self.source_media.loop_mode,
                                     VideoLoopMode::ContinuousLoop,
-                                    "🔁 Continuous (0 → 100, 0 → 100)",
+                                    "🔁 Continuous (0 -> 100, 0 -> 100)",
                                 );
                             });
                             ui.horizontal(|ui| {
                                 ui.selectable_value(
                                     &mut self.source_media.loop_mode,
                                     VideoLoopMode::Bounce,
-                                    "↔ Bounce (0 → 100 → 0)",
+                                    "↔ Bounce (0 -> 100 -> 0)",
                                 );
                             });
 
@@ -446,7 +447,8 @@ impl eframe::App for VideoSolverApp {
 
                     // SECTION 2: Puzzle Type & Configuration
                     ui.group(|ui| {
-                        ui.heading("🧩 Puzzle Selector (52 Types)");
+                        ui.set_min_width(ui.available_width());
+                        ui.heading("Puzzle Selector (52 Types)");
 
                         // Category filter buttons
                         ui.horizontal_wrapped(|ui| {
@@ -510,6 +512,7 @@ impl eframe::App for VideoSolverApp {
 
                     // SECTION 3: Video Duration & Solve Rate Controller
                     ui.group(|ui| {
+                        ui.set_min_width(ui.available_width());
                         ui.heading("⏱ Duration & Solve Rate");
 
                         // Duration presets
@@ -611,9 +614,9 @@ impl eframe::App for VideoSolverApp {
                         ui.label(format!("• Exact Duration: {} ({:.2}s)", format_duration_mmss(self.timing.total_duration_sec), self.timing.total_duration_sec));
                         if self.timing.rollback {
                             ui.label(RichText::new("• 3-Phase Loop Active:").color(Color32::from_rgb(140, 210, 255)));
-                            ui.label(format!("   ↳ Phase 1 (Solve): {:.2}s (45%)", self.timing.total_duration_sec * 0.45));
-                            ui.label(format!("   ↳ Phase 2 (Hold Solved): {:.2}s (10%)", self.timing.total_duration_sec * 0.10));
-                            ui.label(format!("   ↳ Phase 3 (Roll-back): {:.2}s (45%)", self.timing.total_duration_sec * 0.45));
+                            ui.label(format!("   - Phase 1 (Solve): {:.2}s (45%)", self.timing.total_duration_sec * 0.45));
+                            ui.label(format!("   - Phase 2 (Hold Solved): {:.2}s (10%)", self.timing.total_duration_sec * 0.10));
+                            ui.label(format!("   - Phase 3 (Roll-back): {:.2}s (45%)", self.timing.total_duration_sec * 0.45));
                         } else {
                             ui.label(format!("• Active Solve Window: {} (Hold: {:.1}s)", format_duration_mmss(self.timing.solve_duration_sec()), self.timing.hold_duration_sec));
                         }
@@ -625,6 +628,7 @@ impl eframe::App for VideoSolverApp {
 
                     // SECTION 4: Video Export
                     ui.group(|ui| {
+                        ui.set_min_width(ui.available_width());
                         ui.heading("💾 Video Export");
 
                         let is_exporting = self.active_export.is_some();
