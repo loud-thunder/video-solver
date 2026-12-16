@@ -269,6 +269,8 @@ impl eframe::App for VideoSolverApp {
                         self.export_message = Some(("Export thread panicked".to_string(), true));
                     }
                 }
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_millis(50));
             }
         }
 
