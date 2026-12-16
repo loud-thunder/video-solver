@@ -11,6 +11,8 @@
 
 A high-performance creative coding studio and procedural video synthesis suite built in native Rust. **Video-Solver** deconstructs static images and dynamic video streams into **52 distinct mathematical, physical, and geometric puzzle simulations**, animating their resolution in real time at **60 FPS** or exporting cinematic **H.264 MP4** and animated **GIF** media via pipe IPC streaming.
 
+![Video-Solver Studio](docs/screenshot.png)
+
 ---
 
 ```
