@@ -567,6 +567,14 @@ impl Drop for VideoFrameStreamer {
     }
 }
 
+fn resize_to_even(frame: &RgbaImage, w: u32, h: u32) -> RgbaImage {
+    if frame.width() != w || frame.height() != h {
+        image::imageops::resize(frame, w, h, image::imageops::FilterType::Triangle)
+    } else {
+        frame.clone()
+    }
+}
+
 pub fn export_video_media(
     media: &SourceMedia,
     config: &ExportJobConfig,
@@ -604,43 +612,13 @@ pub fn export_video_media(
             speed: media.speed,
         }
     } else {
-        // Resize/crop all source media frames if necessary
-        let processed_frames: Vec<RgbaImage> = media.frames.iter().map(|frame| {
-            let working_img = if frame.width() != config.width || frame.height() != config.height {
-                image::imageops::resize(
-                    frame,
-                    config.width,
-                    config.height,
-                    image::imageops::FilterType::Lanczos3,
-                )
-            } else {
-                frame.clone()
-            };
-
-            if even_w != working_img.width() || even_h != working_img.height() {
-                image::imageops::crop_imm(&working_img, 0, 0, even_w, even_h).to_image()
-            } else {
-                working_img
-            }
-        }).collect();
-
-        SourceMedia {
-            frames: processed_frames,
-            source_fps: media.source_fps,
-            native_fps: media.native_fps,
-            original_native_fps: media.original_native_fps,
-            native_width: even_w,
-            native_height: even_h,
-            source_path: media.source_path.clone(),
-            loop_mode: media.loop_mode,
-            speed: media.speed,
-        }
+        media.clone()
     };
 
     let first_img = if let Some(ref mut s) = streamer {
         s.frame_at_time(0.0)?.1.clone()
     } else {
-        adjusted_media.frames[0].clone()
+        resize_to_even(&adjusted_media.frames[0], even_w, even_h)
     };
 
     let mut sim = config.puzzle_kind.create_simulation(
@@ -776,7 +754,8 @@ fn export_mp4(
         } else {
             let idx = media.frame_index_at_time(time_sec);
             if idx != last_media_idx {
-                sim.update_source(&media.frames[idx]);
+                let resized = resize_to_even(&media.frames[idx], w, h);
+                sim.update_source(&resized);
                 last_media_idx = idx;
             }
             idx
@@ -830,13 +809,12 @@ fn export_mp4(
                 render_err = Some(anyhow::anyhow!("ffmpeg writer thread terminated unexpectedly"));
                 break;
             }
+            progress.current_frame.fetch_add(1, Ordering::Relaxed);
         }
 
         if render_err.is_some() {
             break;
         }
-
-        progress.current_frame.store(f, Ordering::Relaxed);
     }
 
     drop(tx);
@@ -899,7 +877,8 @@ fn export_gif(
         } else {
             let media_idx = media.frame_index_at_time(time_sec);
             if media_idx != last_media_idx {
-                sim.update_source(&media.frames[media_idx]);
+                let resized = resize_to_even(&media.frames[media_idx], w as u32, h as u32);
+                sim.update_source(&resized);
                 last_media_idx = media_idx;
             }
         }
