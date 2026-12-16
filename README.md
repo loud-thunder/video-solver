@@ -219,14 +219,14 @@ $$
 
 ## 🚀 Quickstart
 
-### Installation on macOS
+### Installation on macOS (Apple Silicon / arm64)
 
 #### Quick Install (One-Liner)
 Download the pre-compiled macOS (Apple Silicon arm64) binary directly from GitHub Releases into `~/.local/bin`:
 
 ```bash
 mkdir -p ~/.local/bin && \
-curl -fsSL https://github.com/loud-thunder/video-solver/releases/download/v1.0.1/video-solver -o ~/.local/bin/video-solver && \
+curl -fsSL https://github.com/loud-thunder/video-solver/releases/download/v1.1.0/video-solver -o ~/.local/bin/video-solver && \
 chmod +x ~/.local/bin/video-solver
 ```
 
@@ -238,16 +238,30 @@ export PATH="$HOME/.local/bin:$PATH"
 ```
 
 #### macOS Gatekeeper Note
-Because the standalone binary is distributed directly from GitHub releases without an Apple Developer ID notarization ticket, macOS Gatekeeper may flag it on first launch. If you encounter an "unidentified developer" prompt, clear the quarantine attribute:
+The standalone binary is distributed directly from GitHub Releases without an Apple Developer ID notarization ticket, so macOS Gatekeeper may block it on first launch (`zsh: terminated by signal SIGKILL (Forced quit)`). On macOS 15+ (Sequoia) the blocking attribute is `com.apple.provenance` — `com.apple.quarantine` is usually absent, so remove provenance first, then re-sign ad-hoc if needed:
 
 ```bash
+# Diagnose what attributes are set:
+xattr -l ~/.local/bin/video-solver
+
+# macOS 15+ (Sequoia): provenance replaces quarantine
+xattr -d com.apple.provenance ~/.local/bin/video-solver
+
+# If the binary is still SIGKILLed, ad-hoc re-sign — this is often the step that actually fixes it:
+codesign -s - --force ~/.local/bin/video-solver
+
+# Pre-Sequoia macOS (< 15):
 xattr -d com.apple.quarantine ~/.local/bin/video-solver
 ```
 
 #### Building from Source
-Alternatively, you can compile the latest release directly from source using the Rust toolchain:
+Alternatively, install via crates.io or compile the latest release directly from source using the Rust toolchain:
 
 ```bash
+# Via crates.io
+cargo install video-solver
+
+# Or from source
 git clone https://github.com/loud-thunder/video-solver.git
 cd video-solver
 cargo build --release
