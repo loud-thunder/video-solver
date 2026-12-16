@@ -11,8 +11,8 @@ use crate::puzzle::{
     PlaybackPhase, PuzzleCategory, PuzzleKind, PuzzleSimulation, TimingConfig,
 };
 use crate::video::{
-    check_ffmpeg_available, export_video_media, load_video_from_path, ExportJobConfig,
-    ExportProgress, SourceMedia, VideoFormat, VideoLoopMode,
+    check_ffmpeg_available, check_videotoolbox_available, export_video_media, load_video_from_path,
+    CompressionPreset, ExportJobConfig, ExportProgress, SourceMedia, VideoFormat, VideoLoopMode,
 };
 
 pub struct VideoSolverApp {
@@ -43,6 +43,9 @@ pub struct VideoSolverApp {
 
     // Export state
     ffmpeg_available: bool,
+    videotoolbox_available: bool,
+    compression_preset: CompressionPreset,
+    use_hw_accel: bool,
     active_export: Option<(ExportProgress, std::thread::JoinHandle<anyhow::Result<()>>)>,
     export_message: Option<(String, bool)>, // (message, is_error)
 }
@@ -55,6 +58,7 @@ impl VideoSolverApp {
         let sample = SampleImageType::VibrantMandala;
         let img = sample.generate(600, 600);
         let ffmpeg_available = check_ffmpeg_available();
+        let videotoolbox_available = ffmpeg_available && check_videotoolbox_available();
 
         let mut app = Self {
             source_media: SourceMedia::from_image(img),
@@ -73,6 +77,9 @@ impl VideoSolverApp {
             last_rendered_progress: -1.0,
             last_rendered_media_idx: usize::MAX,
             ffmpeg_available,
+            videotoolbox_available,
+            compression_preset: CompressionPreset::default(),
+            use_hw_accel: videotoolbox_available,
             active_export: None,
             export_message: None,
         };
@@ -159,6 +166,8 @@ impl VideoSolverApp {
             height: self.source_media.height(),
             timing: self.timing.clone(),
             puzzle_kind: self.selected_kind,
+            compression: self.compression_preset,
+            use_hw_accel: self.use_hw_accel,
         };
 
         let progress = ExportProgress::new(self.timing.total_frames());
@@ -183,6 +192,8 @@ impl VideoSolverApp {
         let progress = ExportProgress::new(total_frames);
         let progress_clone = progress.clone();
         let folder_clone = folder.clone();
+        let compression = self.compression_preset;
+        let use_hw_accel = self.use_hw_accel;
 
         let handle = std::thread::spawn(move || {
             for (idx, kind) in kinds.iter().enumerate() {
@@ -199,6 +210,8 @@ impl VideoSolverApp {
                     height: media.height(),
                     timing: timing.clone(),
                     puzzle_kind: *kind,
+                    compression,
+                    use_hw_accel,
                 };
 
                 let sub_progress = ExportProgress::new(frames_per_puzzle);
@@ -589,6 +602,30 @@ impl eframe::App for VideoSolverApp {
 
                         let is_exporting = self.active_export.is_some();
                         let gif_allowed = self.timing.total_duration_sec <= 60.0;
+
+                        ui.horizontal(|ui| {
+                            ui.label("Compression:");
+                            egui::ComboBox::from_id_salt("compression_preset_combo")
+                                .selected_text(self.compression_preset.name())
+                                .show_ui(ui, |ui| {
+                                    for preset in CompressionPreset::all() {
+                                        ui.selectable_value(
+                                            &mut self.compression_preset,
+                                            *preset,
+                                            preset.name(),
+                                        );
+                                    }
+                                });
+                        });
+
+                        if self.videotoolbox_available {
+                            ui.checkbox(
+                                &mut self.use_hw_accel,
+                                "⚡ Hardware Acceleration (VideoToolbox H.264)",
+                            );
+                        }
+
+                        ui.add_space(4.0);
 
                         ui.horizontal(|ui| {
                             let mp4_btn = ui.add_enabled(

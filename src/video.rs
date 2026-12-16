@@ -3,10 +3,11 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::Arc;
+use std::sync::{mpsc, Arc, OnceLock};
 
 use anyhow::{bail, Context, Result};
 use image::RgbaImage;
+use rayon::prelude::*;
 
 use crate::puzzle::{PuzzleKind, PuzzleSimulation, TimingConfig};
 
@@ -16,6 +17,48 @@ pub const MAX_IMPORTED_VIDEO_FRAMES: usize = 300;
 pub enum VideoFormat {
     Mp4H264,
     Gif,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CompressionPreset {
+    High,
+    #[default]
+    Balanced,
+    Compact,
+}
+
+impl CompressionPreset {
+    pub fn all() -> &'static [CompressionPreset] {
+        &[
+            CompressionPreset::High,
+            CompressionPreset::Balanced,
+            CompressionPreset::Compact,
+        ]
+    }
+
+    pub fn name(&self) -> &'static str {
+        match self {
+            CompressionPreset::High => "High Quality (CRF 18)",
+            CompressionPreset::Balanced => "Balanced (CRF 24)",
+            CompressionPreset::Compact => "Compact (CRF 28)",
+        }
+    }
+
+    pub fn crf(&self) -> &'static str {
+        match self {
+            CompressionPreset::High => "18",
+            CompressionPreset::Balanced => "24",
+            CompressionPreset::Compact => "28",
+        }
+    }
+
+    pub fn videotoolbox_quality(&self) -> &'static str {
+        match self {
+            CompressionPreset::High => "75",
+            CompressionPreset::Balanced => "58",
+            CompressionPreset::Compact => "45",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,6 +151,8 @@ pub struct ExportJobConfig {
     pub height: u32,
     pub timing: TimingConfig,
     pub puzzle_kind: PuzzleKind,
+    pub compression: CompressionPreset,
+    pub use_hw_accel: bool,
 }
 
 #[derive(Clone)]
@@ -147,6 +192,24 @@ pub fn check_ffmpeg_available() -> bool {
         .status()
         .map(|s| s.success())
         .unwrap_or(false)
+}
+
+pub fn check_videotoolbox_available() -> bool {
+    static AVAILABLE: OnceLock<bool> = OnceLock::new();
+    *AVAILABLE.get_or_init(|| {
+        let output = Command::new("ffmpeg")
+            .args(["-hide_banner", "-encoders"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output();
+        match output {
+            Ok(out) if out.status.success() => {
+                let text = String::from_utf8_lossy(&out.stdout);
+                text.contains("h264_videotoolbox")
+            }
+            _ => false,
+        }
+    })
 }
 
 pub fn load_video_from_path(path: &Path) -> Result<SourceMedia> {
@@ -379,9 +442,15 @@ pub fn export_video_media(
     progress.total_frames.store(total_frames, Ordering::Relaxed);
 
     match config.format {
-        VideoFormat::Mp4H264 => {
-            export_mp4(&mut sim, &config.timing, &adjusted_media, &config.output_path, &progress)
-        }
+        VideoFormat::Mp4H264 => export_mp4(
+            &mut sim,
+            &config.timing,
+            &adjusted_media,
+            &config.output_path,
+            config.compression,
+            config.use_hw_accel,
+            &progress,
+        ),
         VideoFormat::Gif => {
             export_gif(&mut sim, &config.timing, &adjusted_media, &config.output_path, &progress)
         }
@@ -393,6 +462,8 @@ fn export_mp4(
     timing: &TimingConfig,
     media: &SourceMedia,
     output_path: &Path,
+    compression: CompressionPreset,
+    use_hw_accel: bool,
     progress: &ExportProgress,
 ) -> Result<()> {
     let w = media.width();
@@ -400,20 +471,38 @@ fn export_mp4(
     let fps = timing.fps;
     let total_frames = timing.total_frames();
 
-    let mut child = Command::new("ffmpeg")
-        .args([
-            "-y",
-            "-f", "rawvideo",
-            "-pixel_format", "rgba",
-            "-video_size", &format!("{}x{}", w, h),
-            "-framerate", &fps.to_string(),
-            "-i", "-",
+    let hw_accel = use_hw_accel && check_videotoolbox_available();
+    let video_size = format!("{}x{}", w, h);
+    let fps_str = fps.to_string();
+
+    let mut args = vec![
+        "-y",
+        "-f", "rawvideo",
+        "-pixel_format", "rgba",
+        "-video_size", &video_size,
+        "-framerate", &fps_str,
+        "-i", "-",
+    ];
+
+    if hw_accel {
+        args.extend([
+            "-c:v", "h264_videotoolbox",
+            "-pix_fmt", "yuv420p",
+            "-q:v", compression.videotoolbox_quality(),
+            "-movflags", "+faststart",
+        ]);
+    } else {
+        args.extend([
             "-c:v", "libx264",
             "-pix_fmt", "yuv420p",
             "-preset", "fast",
-            "-crf", "18",
+            "-crf", compression.crf(),
             "-movflags", "+faststart",
-        ])
+        ]);
+    }
+
+    let mut child = Command::new("ffmpeg")
+        .args(&args)
         .arg(output_path)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
@@ -422,36 +511,100 @@ fn export_mp4(
         .context("Failed to spawn ffmpeg. Is ffmpeg installed and in PATH?")?;
 
     let mut stdin = child.stdin.take().context("Failed to open ffmpeg stdin")?;
-    let mut frame_buf = RgbaImage::new(w, h);
-    let mut last_media_idx = usize::MAX;
+    let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(12);
 
-    for f in 0..total_frames {
+    let writer_handle = std::thread::spawn(move || -> Result<()> {
+        for raw_frame in rx {
+            stdin
+                .write_all(&raw_frame)
+                .context("Failed to write frame to ffmpeg")?;
+        }
+        drop(stdin);
+        Ok(())
+    });
+
+    const BATCH_SIZE: usize = 16;
+    let mut last_media_idx = usize::MAX;
+    let mut f = 0u32;
+    let mut render_err: Option<anyhow::Error> = None;
+
+    while f < total_frames {
         if progress.is_cancelled.load(Ordering::Relaxed) {
+            drop(tx);
             let _ = child.kill();
+            let _ = writer_handle.join();
             bail!("Export cancelled by user");
         }
 
         let time_sec = f as f32 / timing.fps as f32;
-        let media_idx = media.frame_index_at_time(time_sec);
-        if media_idx != last_media_idx {
-            sim.update_source(&media.frames[media_idx]);
-            last_media_idx = media_idx;
+        let batch_media_idx = media.frame_index_at_time(time_sec);
+        if batch_media_idx != last_media_idx {
+            sim.update_source(&media.frames[batch_media_idx]);
+            last_media_idx = batch_media_idx;
         }
 
-        match timing.playback_state_at_frame(f) {
-            crate::puzzle::PlaybackPhase::Solve(p) => sim.render_frame(p, &mut frame_buf),
-            crate::puzzle::PlaybackPhase::Hold => sim.render_frame(1.0, &mut frame_buf),
-            crate::puzzle::PlaybackPhase::Rollback(p) => sim.render_rollback_frame(p, &mut frame_buf),
+        // Collect a batch of consecutive frames sharing the same source media frame
+        let mut batch_indices = Vec::with_capacity(BATCH_SIZE);
+        while f < total_frames && batch_indices.len() < BATCH_SIZE {
+            let t = f as f32 / timing.fps as f32;
+            if media.frame_index_at_time(t) != batch_media_idx {
+                break;
+            }
+            batch_indices.push(f);
+            f += 1;
         }
 
-        if let Err(e) = stdin.write_all(frame_buf.as_raw()) {
-            bail!("Failed to write frame to ffmpeg: {}", e);
+        let sim_ref: &dyn PuzzleSimulation = sim.as_ref();
+        let rendered_batch: Vec<Vec<u8>> = batch_indices
+            .into_par_iter()
+            .map(|frame_idx| {
+                let mut frame_buf = RgbaImage::new(w, h);
+                match timing.playback_state_at_frame(frame_idx) {
+                    crate::puzzle::PlaybackPhase::Solve(p) => {
+                        sim_ref.render_frame(p, &mut frame_buf)
+                    }
+                    crate::puzzle::PlaybackPhase::Hold => {
+                        sim_ref.render_frame(1.0, &mut frame_buf)
+                    }
+                    crate::puzzle::PlaybackPhase::Rollback(p) => {
+                        sim_ref.render_rollback_frame(p, &mut frame_buf)
+                    }
+                }
+                frame_buf.into_raw()
+            })
+            .collect();
+
+        for raw_frame in rendered_batch {
+            if progress.is_cancelled.load(Ordering::Relaxed) {
+                drop(tx);
+                let _ = child.kill();
+                let _ = writer_handle.join();
+                bail!("Export cancelled by user");
+            }
+            if tx.send(raw_frame).is_err() {
+                render_err = Some(anyhow::anyhow!("ffmpeg writer thread terminated unexpectedly"));
+                break;
+            }
         }
 
-        progress.current_frame.store(f + 1, Ordering::Relaxed);
+        if render_err.is_some() {
+            break;
+        }
+
+        progress.current_frame.store(f, Ordering::Relaxed);
     }
 
-    drop(stdin);
+    drop(tx);
+    let writer_res = writer_handle
+        .join()
+        .map_err(|_| anyhow::anyhow!("ffmpeg writer thread panicked"))?;
+
+    if let Some(err) = render_err {
+        let _ = child.kill();
+        return Err(err);
+    }
+    writer_res?;
+
     let status = child.wait()?;
     if !status.success() {
         bail!("ffmpeg exited with non-zero status: {}", status);
