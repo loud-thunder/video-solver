@@ -11,13 +11,15 @@ use crate::puzzle::{
     PlaybackPhase, PuzzleCategory, PuzzleKind, PuzzleSimulation, TimingConfig,
 };
 use crate::video::{
-    check_ffmpeg_available, check_videotoolbox_available, export_video_media, load_video_from_path,
-    CompressionPreset, ExportJobConfig, ExportProgress, SourceMedia, VideoFormat, VideoLoopMode,
+    check_ffmpeg_available, check_videotoolbox_available, export_video_media,
+    load_video_from_path_with_budget, CompressionPreset, ExportJobConfig, ExportProgress,
+    SourceMedia, VideoFormat, VideoLoopMode, DEFAULT_PREVIEW_MEMORY_BUDGET_MB,
 };
 
 pub struct VideoSolverApp {
     // Current source media (image or video)
     source_media: SourceMedia,
+    preview_memory_budget_mb: usize,
     source_name: String,
     sample_type: Option<SampleImageType>,
 
@@ -62,6 +64,7 @@ impl VideoSolverApp {
 
         let mut app = Self {
             source_media: SourceMedia::from_image(img),
+            preview_memory_budget_mb: DEFAULT_PREVIEW_MEMORY_BUDGET_MB,
             source_name: sample.name().to_string(),
             sample_type: Some(sample),
             selected_kind: PuzzleKind::JigsawClassic,
@@ -334,7 +337,7 @@ impl eframe::App for VideoSolverApp {
                                     .add_filter("Videos", &["mp4", "mov", "webm", "mkv", "avi", "m4v", "gif"])
                                     .pick_file()
                                 {
-                                    match load_video_from_path(&path) {
+                                    match load_video_from_path_with_budget(&path, self.preview_memory_budget_mb) {
                                         Ok(media) => {
                                             let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
                                             self.set_new_video(media, name);
@@ -374,13 +377,23 @@ impl eframe::App for VideoSolverApp {
                             let pct = ((cur_frame + 1) as f32 / total_frames as f32) * 100.0;
 
                             ui.label(RichText::new(format!(
-                                "🎬 Video: {} ({}x{}, {} frames @ {:.1} fps)",
+                                "🎬 Video: {} (Preview: {}x{}, {} frames @ {:.1} fps | Native: {:.1} fps)",
                                 self.source_name,
                                 self.source_media.width(),
                                 self.source_media.height(),
                                 total_frames,
                                 self.source_media.source_fps,
+                                self.source_media.native_fps,
                             )).strong().color(Color32::from_rgb(120, 220, 255)));
+
+                            ui.horizontal(|ui| {
+                                ui.label("Preview Memory Budget:");
+                                ui.add(
+                                    egui::Slider::new(&mut self.preview_memory_budget_mb, 512..=4096)
+                                        .step_by(256.0)
+                                        .suffix(" MB"),
+                                );
+                            });
 
                             ui.label(RichText::new(format!(
                                 "• Active Video Frame: {} / {} ({:.0}%)",
