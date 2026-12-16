@@ -85,6 +85,9 @@ pub struct SourceMedia {
     pub frames: Vec<RgbaImage>,
     pub source_fps: f32,
     pub native_fps: f32,
+    pub original_native_fps: f32,
+    pub native_width: u32,
+    pub native_height: u32,
     pub source_path: Option<PathBuf>,
     pub loop_mode: VideoLoopMode,
     pub speed: f32,
@@ -92,10 +95,15 @@ pub struct SourceMedia {
 
 impl SourceMedia {
     pub fn from_image(image: RgbaImage) -> Self {
+        let native_width = image.width();
+        let native_height = image.height();
         Self {
             frames: vec![image],
             source_fps: 30.0,
             native_fps: 30.0,
+            original_native_fps: 30.0,
+            native_width,
+            native_height,
             source_path: None,
             loop_mode: VideoLoopMode::ContinuousLoop,
             speed: 1.0,
@@ -279,10 +287,15 @@ fn load_gif_video(path: &Path) -> Result<SourceMedia> {
         raw_frames
     };
 
+    let native_width = final_frames.first().map(|f| f.width()).unwrap_or(0);
+    let native_height = final_frames.first().map(|f| f.height()).unwrap_or(0);
     Ok(SourceMedia {
         frames: final_frames,
         source_fps,
         native_fps: source_fps,
+        original_native_fps: source_fps,
+        native_width,
+        native_height,
         source_path: None,
         loop_mode: VideoLoopMode::ContinuousLoop,
         speed: 1.0,
@@ -429,6 +442,9 @@ fn load_ffmpeg_video(path: &Path, memory_budget_mb: usize) -> Result<SourceMedia
         frames,
         source_fps: target_fps,
         native_fps: native_fps_clamped,
+        original_native_fps: native_fps_clamped,
+        native_width: w,
+        native_height: h,
         source_path: Some(path.to_path_buf()),
         loop_mode: VideoLoopMode::ContinuousLoop,
         speed: 1.0,
@@ -580,6 +596,9 @@ pub fn export_video_media(
             frames: Vec::new(),
             source_fps: media.native_fps,
             native_fps: media.native_fps,
+            original_native_fps: media.original_native_fps,
+            native_width: even_w,
+            native_height: even_h,
             source_path: media.source_path.clone(),
             loop_mode: media.loop_mode,
             speed: media.speed,
@@ -609,6 +628,9 @@ pub fn export_video_media(
             frames: processed_frames,
             source_fps: media.source_fps,
             native_fps: media.native_fps,
+            original_native_fps: media.original_native_fps,
+            native_width: even_w,
+            native_height: even_h,
             source_path: media.source_path.clone(),
             loop_mode: media.loop_mode,
             speed: media.speed,
@@ -711,6 +733,13 @@ fn export_mp4(
         .context("Failed to spawn ffmpeg. Is ffmpeg installed and in PATH?")?;
 
     let mut stdin = child.stdin.take().context("Failed to open ffmpeg stdin")?;
+    let stderr_handle = child.stderr.take().map(|mut stderr| {
+        std::thread::spawn(move || {
+            let mut buf = String::new();
+            let _ = stderr.read_to_string(&mut buf);
+            buf
+        })
+    });
     let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(12);
 
     let writer_handle = std::thread::spawn(move || -> Result<()> {
@@ -822,8 +851,11 @@ fn export_mp4(
     writer_res?;
 
     let status = child.wait()?;
+    let stderr_output = stderr_handle
+        .and_then(|h| h.join().ok())
+        .unwrap_or_default();
     if !status.success() {
-        bail!("ffmpeg exited with non-zero status: {}", status);
+        bail!("ffmpeg exited with non-zero status: {} ({})", status, stderr_output.trim());
     }
 
     progress.is_done.store(true, Ordering::Relaxed);

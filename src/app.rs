@@ -165,8 +165,8 @@ impl VideoSolverApp {
         let config = ExportJobConfig {
             output_path: path.clone(),
             format,
-            width: self.source_media.width(),
-            height: self.source_media.height(),
+            width: self.source_media.native_width,
+            height: self.source_media.native_height,
             timing: self.timing.clone(),
             puzzle_kind: self.selected_kind,
             compression: self.compression_preset,
@@ -209,8 +209,8 @@ impl VideoSolverApp {
                 let config = ExportJobConfig {
                     output_path: out_file,
                     format: VideoFormat::Mp4H264,
-                    width: media.width(),
-                    height: media.height(),
+                    width: media.native_width,
+                    height: media.native_height,
                     timing: timing.clone(),
                     puzzle_kind: *kind,
                     compression,
@@ -393,6 +393,18 @@ impl eframe::App for VideoSolverApp {
                                         .step_by(256.0)
                                         .suffix(" MB"),
                                 );
+                            });
+
+                            ui.horizontal(|ui| {
+                                ui.label("Source FPS:");
+                                ui.add(
+                                    egui::Slider::new(&mut self.source_media.native_fps, 1.0..=60.0)
+                                        .step_by(0.5)
+                                        .suffix(" fps"),
+                                );
+                                if ui.button("Reset").clicked() {
+                                    self.source_media.native_fps = self.source_media.original_native_fps;
+                                }
                             });
 
                             ui.label(RichText::new(format!(
