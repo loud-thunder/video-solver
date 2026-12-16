@@ -319,6 +319,11 @@ fn test_video_source_continuous_loop_mode() {
     let media = SourceMedia {
         frames: dummy_frames,
         source_fps: 10.0,
+        native_fps: 10.0,
+        original_native_fps: 10.0,
+        native_width: 4,
+        native_height: 4,
+        source_path: None,
         loop_mode: VideoLoopMode::ContinuousLoop,
         speed: 1.0,
     };
@@ -356,6 +361,11 @@ fn test_video_source_bounce_mode() {
     let media = SourceMedia {
         frames: dummy_frames,
         source_fps: 10.0,
+        native_fps: 10.0,
+        original_native_fps: 10.0,
+        native_width: 4,
+        native_height: 4,
+        source_path: None,
         loop_mode: VideoLoopMode::Bounce,
         speed: 1.0,
     };
@@ -388,6 +398,11 @@ fn test_video_source_speed_multiplier() {
     let media_2x = SourceMedia {
         frames: dummy_frames,
         source_fps: 10.0,
+        native_fps: 10.0,
+        original_native_fps: 10.0,
+        native_width: 4,
+        native_height: 4,
+        source_path: None,
         loop_mode: VideoLoopMode::ContinuousLoop,
         speed: 2.0,
     };
