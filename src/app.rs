@@ -534,9 +534,9 @@ impl eframe::App for VideoSolverApp {
                                 self.timing.total_duration_sec = 300.0;
                                 self.duration_input_str = "05:00".to_string();
                             }
-                            if ui.button("7m (Max)").clicked() {
-                                self.timing.total_duration_sec = 420.0;
-                                self.duration_input_str = "07:00".to_string();
+                            if ui.button("60m (Max)").clicked() {
+                                self.timing.total_duration_sec = 3600.0;
+                                self.duration_input_str = "60:00".to_string();
                             }
                         });
 
@@ -545,7 +545,7 @@ impl eframe::App for VideoSolverApp {
                         ui.horizontal(|ui| {
                             ui.label("Video Length:");
 
-                            let slider = egui::Slider::new(&mut self.timing.total_duration_sec, 0.5..=420.0)
+                            let slider = egui::Slider::new(&mut self.timing.total_duration_sec, 0.5..=3600.0)
                                 .custom_formatter(|val, _| format_duration_mmss(val as f32))
                                 .custom_parser(|s| parse_duration_string(s).map(|v| v as f64));
                             let slider_resp = ui.add(slider);
@@ -691,7 +691,7 @@ impl eframe::App for VideoSolverApp {
                         });
 
                         if !gif_allowed {
-                            ui.small(RichText::new("ℹ GIF disabled for videos > 1 min (use MP4 for up to 7 min)").color(Color32::from_rgb(255, 190, 80)));
+                            ui.small(RichText::new("ℹ GIF disabled for videos > 1 min (use MP4 for up to 60 min)").color(Color32::from_rgb(255, 190, 80)));
                         }
 
                         ui.add_space(4.0);

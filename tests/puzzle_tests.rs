@@ -43,10 +43,13 @@ fn test_duration_mmss_formatting_and_parsing() {
     assert_eq!(format_duration_mmss(5.0), "00:05");
     assert_eq!(format_duration_mmss(65.0), "01:05");
     assert_eq!(format_duration_mmss(420.0), "07:00");
+    assert_eq!(format_duration_mmss(3600.0), "60:00");
 
     assert_eq!(format_duration_mmss_sub(125.4), "02:05.4");
 
     assert_eq!(parse_duration_string("7:00"), Some(420.0));
+    assert_eq!(parse_duration_string("60:00"), Some(3600.0));
+    assert_eq!(parse_duration_string("90:00"), Some(3600.0));
     assert_eq!(parse_duration_string("06:30"), Some(390.0));
     assert_eq!(parse_duration_string("5:57"), Some(357.0));
     assert_eq!(parse_duration_string("05:57"), Some(357.0));

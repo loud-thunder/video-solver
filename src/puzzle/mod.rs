@@ -525,12 +525,15 @@ pub fn parse_duration_string(s: &str) -> Option<f32> {
         return None;
     }
 
+    const MIN_DURATION_SEC: f32 = 0.5;
+    const MAX_DURATION_SEC: f32 = 3600.0;
+
     // Handle "5:57" or "05:57.5"
     if let Some((min_str, sec_str)) = s.split_once(':') {
         let mins: f32 = min_str.trim().parse().ok()?;
         let secs: f32 = sec_str.trim().parse().ok()?;
         if mins >= 0.0 && secs >= 0.0 {
-            return Some((mins * 60.0 + secs).clamp(0.5, 420.0));
+            return Some((mins * 60.0 + secs).clamp(MIN_DURATION_SEC, MAX_DURATION_SEC));
         }
     }
 
@@ -559,12 +562,12 @@ pub fn parse_duration_string(s: &str) -> Option<f32> {
         }
 
         if found_any {
-            return Some(total.clamp(0.5, 420.0));
+            return Some(total.clamp(MIN_DURATION_SEC, MAX_DURATION_SEC));
         }
     }
 
     // Handle raw seconds e.g. "357" or "357.5"
-    s.parse::<f32>().ok().map(|v| v.clamp(0.5, 420.0))
+    s.parse::<f32>().ok().map(|v| v.clamp(MIN_DURATION_SEC, MAX_DURATION_SEC))
 }
 
 #[derive(Debug, Clone)]
