@@ -448,7 +448,7 @@ impl eframe::App for VideoSolverApp {
                     // SECTION 2: Puzzle Type & Configuration
                     ui.group(|ui| {
                         ui.set_min_width(ui.available_width());
-                        ui.heading("Puzzle Selector (52 Types)");
+                        ui.heading("⚙ Puzzle Selector (52 Types)");
 
                         // Category filter buttons
                         ui.horizontal_wrapped(|ui| {
