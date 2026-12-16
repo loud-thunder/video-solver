@@ -15,19 +15,7 @@ A high-performance creative coding studio and procedural video synthesis suite b
 
 ---
 
-```
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│                                 STUDIO PREVIEW CANVAS                                  │
-│   [ Mandala / Custom Media ] ──> [ Algorithmic Decomposition ] ──> [ Kinematic Solve ] │
-│                                                                                        │
-│   ▶ Play/Pause   [ 0:00 ━━━━●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 7:00 ]   Rate: 14.2 moves/s │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
-> *Interactive 60 FPS egui canvas featuring real-time timeline scrubbing, live video texture mapping, and multi-phase kinematic rollback loops.*
-
----
-
-## 🌟 Developer Profile & Engineering Highlights
+## 🌟 Engineering Highlights
 
 This project serves as a showcase of systems programming in **Rust**, real-time graphics rendering, computational geometry, and multi-threaded media pipelines:
 
