@@ -8,6 +8,7 @@ use super::{drawing, PuzzleKind, PuzzleSimulation};
 // 1. JIGSAW CLASSIC
 // ============================================================================
 
+#[derive(Clone)]
 pub struct JigsawPuzzle {
     original: RgbaImage,
     cols: u32,
@@ -57,6 +58,7 @@ impl JigsawPuzzle {
 
 impl PuzzleSimulation for JigsawPuzzle {
     fn update_source(&mut self, image: &RgbaImage) { self.original = image.clone(); }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::JigsawClassic
     }
@@ -170,7 +172,7 @@ impl PuzzleSimulation for JigsawPuzzle {
         let ph = h as f32 / self.rows as f32;
 
         if progress <= 0.001 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
@@ -278,6 +280,7 @@ impl PuzzleSimulation for JigsawPuzzle {
 // 2. SLIDING GRID (15-PUZZLE)
 // ============================================================================
 
+#[derive(Clone)]
 pub struct SlidingGridPuzzle {
     original: RgbaImage,
     grid_size: usize,
@@ -355,6 +358,7 @@ impl SlidingGridPuzzle {
 
 impl PuzzleSimulation for SlidingGridPuzzle {
     fn update_source(&mut self, image: &RgbaImage) { self.original = image.clone(); }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::SlidingGrid
     }
@@ -529,6 +533,7 @@ impl PuzzleSimulation for SlidingGridPuzzle {
 // 3. TILE SWAP PERMUTATION
 // ============================================================================
 
+#[derive(Clone)]
 pub struct TileSwapPuzzle {
     original: RgbaImage,
     grid_size: usize,
@@ -581,6 +586,7 @@ impl TileSwapPuzzle {
 
 impl PuzzleSimulation for TileSwapPuzzle {
     fn update_source(&mut self, image: &RgbaImage) { self.original = image.clone(); }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::TileSwap
     }
@@ -759,6 +765,7 @@ impl PuzzleSimulation for TileSwapPuzzle {
 // 4. ROTATING TILES GRID
 // ============================================================================
 
+#[derive(Clone)]
 pub struct RotatingTilesPuzzle {
     original: RgbaImage,
     grid_size: usize,
@@ -791,6 +798,7 @@ impl RotatingTilesPuzzle {
 
 impl PuzzleSimulation for RotatingTilesPuzzle {
     fn update_source(&mut self, image: &RgbaImage) { self.original = image.clone(); }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::RotatingTiles
     }
@@ -925,6 +933,7 @@ impl PuzzleSimulation for RotatingTilesPuzzle {
 // 5. CONCENTRIC ROTATING RINGS
 // ============================================================================
 
+#[derive(Clone)]
 pub struct RotatingRingsPuzzle {
     original: RgbaImage,
     ring_count: usize,
@@ -953,6 +962,7 @@ impl RotatingRingsPuzzle {
 
 impl PuzzleSimulation for RotatingRingsPuzzle {
     fn update_source(&mut self, image: &RgbaImage) { self.original = image.clone(); }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::RotatingRings
     }
@@ -1041,6 +1051,7 @@ impl PuzzleSimulation for RotatingRingsPuzzle {
 // 6. TOROIDAL RUBIK SHIFT
 // ============================================================================
 
+#[derive(Clone)]
 pub struct ToroidalShiftPuzzle {
     original: RgbaImage,
     grid_size: usize,
@@ -1071,6 +1082,7 @@ impl ToroidalShiftPuzzle {
 
 impl PuzzleSimulation for ToroidalShiftPuzzle {
     fn update_source(&mut self, image: &RgbaImage) { self.original = image.clone(); }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::ToroidalShift
     }
@@ -1186,6 +1198,7 @@ impl PuzzleSimulation for ToroidalShiftPuzzle {
 // 7. HEXAGONAL HONEYCOMB
 // ============================================================================
 
+#[derive(Clone)]
 pub struct HexHoneycombPuzzle {
     original: RgbaImage,
     centers: Vec<(f32, f32)>,
@@ -1242,6 +1255,7 @@ impl HexHoneycombPuzzle {
 
 impl PuzzleSimulation for HexHoneycombPuzzle {
     fn update_source(&mut self, image: &RgbaImage) { self.original = image.clone(); }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::HexHoneycomb
     }
@@ -1373,6 +1387,7 @@ impl PuzzleSimulation for HexHoneycombPuzzle {
 // 8. TRIANGULAR MESH
 // ============================================================================
 
+#[derive(Clone)]
 pub struct TriangleMeshPuzzle {
     original: RgbaImage,
     triangles: Vec<[usize; 3]>,
@@ -1436,6 +1451,7 @@ impl TriangleMeshPuzzle {
 
 impl PuzzleSimulation for TriangleMeshPuzzle {
     fn update_source(&mut self, image: &RgbaImage) { self.original = image.clone(); }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::TriangleMesh
     }
@@ -1600,6 +1616,7 @@ impl PuzzleSimulation for TriangleMeshPuzzle {
 // 49. PENROSE APERIODIC TILING
 // ============================================================================
 
+#[derive(Clone)]
 pub struct PenroseTilingPuzzle {
     original: RgbaImage,
     tiles: Vec<([f32; 8], (f32, f32, f32))>, // 4 vertices [x0,y0, x1,y1, x2,y2, x3,y3] and scatter (dx, dy, rot)
@@ -1671,6 +1688,7 @@ impl PuzzleSimulation for PenroseTilingPuzzle {
     fn update_source(&mut self, image: &RgbaImage) {
         self.original = image.clone();
     }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::PenroseTiling
     }
@@ -1687,7 +1705,7 @@ impl PuzzleSimulation for PenroseTilingPuzzle {
         let h = self.original.height();
 
         if progress >= 0.9999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 

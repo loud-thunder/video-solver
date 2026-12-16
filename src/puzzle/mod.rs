@@ -462,6 +462,7 @@ pub trait PuzzleSimulation: Send + Sync {
     fn render_frame(&self, progress: f32, out: &mut RgbaImage);
     fn render_rollback_frame(&self, progress: f32, out: &mut RgbaImage);
     fn update_source(&mut self, image: &RgbaImage);
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

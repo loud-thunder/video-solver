@@ -656,6 +656,125 @@ pub fn export_video_media(
     }
 }
 
+fn adaptive_batch_size(w: u32, h: u32) -> usize {
+    let frame_bytes = (w as usize).saturating_mul(h as usize).saturating_mul(4).max(1);
+    const MEMORY_BUDGET_BYTES: usize = 384 * 1024 * 1024;
+    (MEMORY_BUDGET_BYTES / frame_bytes).clamp(4, 32)
+}
+
+enum SourceBatchMode<'a> {
+    Static,
+    Shared,
+    PerFrame(Vec<Box<dyn PuzzleSimulation>>),
+    _Phantom(std::marker::PhantomData<&'a ()>),
+}
+
+/// Prepare source frames and simulation clones for a batch of frame indices,
+/// enabling full parallel rendering even when consecutive frames use different video frames.
+fn prepare_batch_sources(
+    sim: &mut Box<dyn PuzzleSimulation>,
+    batch_indices: &[u32],
+    timing: &TimingConfig,
+    media: &SourceMedia,
+    w: u32,
+    h: u32,
+    streamer: &mut Option<&mut VideoFrameStreamer>,
+    resized_cache: &mut std::collections::HashMap<usize, Arc<RgbaImage>>,
+    last_media_idx: &mut usize,
+) -> Result<(Vec<(u32, usize, usize)>, SourceBatchMode<'static>)> {
+    let stream_fps = streamer.as_ref().map(|s| s.fps);
+    let mut frame_entries = Vec::with_capacity(batch_indices.len());
+    let mut unique_indices: Vec<usize> = Vec::new();
+    let mut idx_to_slot: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
+
+    for &frame_idx in batch_indices {
+        let t = frame_idx as f32 / timing.fps as f32;
+        let media_idx = if let Some(sfps) = stream_fps {
+            (t.max(0.0) * sfps).floor() as usize
+        } else {
+            media.frame_index_at_time(t)
+        };
+        let slot = if let Some(&s) = idx_to_slot.get(&media_idx) {
+            s
+        } else {
+            let s = unique_indices.len();
+            unique_indices.push(media_idx);
+            idx_to_slot.insert(media_idx, s);
+            s
+        };
+        frame_entries.push((frame_idx, media_idx, slot));
+    }
+
+    if !media.is_video() && streamer.is_none() {
+        return Ok((frame_entries, SourceBatchMode::Static));
+    }
+
+    // Fetch/decode/resize unique source frames for this batch
+    let mut unique_images: Vec<Arc<RgbaImage>> = Vec::with_capacity(unique_indices.len());
+    if let Some(ref mut s) = streamer {
+        // Streamer must advance monotonically; unique_indices are in chronological order
+        for &m_idx in &unique_indices {
+            if let Some(cached) = resized_cache.get(&m_idx) {
+                unique_images.push(Arc::clone(cached));
+            } else {
+                let target_t = m_idx as f32 / s.fps;
+                let (_actual_idx, img) = s.frame_at_time(target_t)?;
+                let arc_img = Arc::new(img.clone());
+                if resized_cache.len() > 64 {
+                    resized_cache.clear();
+                }
+                resized_cache.insert(m_idx, Arc::clone(&arc_img));
+                unique_images.push(arc_img);
+            }
+        }
+    } else {
+        let missing: Vec<usize> = unique_indices
+            .iter()
+            .copied()
+            .filter(|m_idx| !resized_cache.contains_key(m_idx))
+            .collect();
+        if !missing.is_empty() {
+            let newly_resized: Vec<(usize, Arc<RgbaImage>)> = missing
+                .into_par_iter()
+                .map(|m_idx| {
+                    let resized = resize_to_even(&media.frames[m_idx], w, h);
+                    (m_idx, Arc::new(resized))
+                })
+                .collect();
+            if resized_cache.len() + newly_resized.len() > 320 {
+                resized_cache.clear();
+            }
+            for (m_idx, arc_img) in newly_resized {
+                resized_cache.insert(m_idx, arc_img);
+            }
+        }
+        for &m_idx in &unique_indices {
+            unique_images.push(Arc::clone(&resized_cache[&m_idx]));
+        }
+    }
+
+    if unique_indices.len() == 1 {
+        let m_idx = unique_indices[0];
+        if m_idx != *last_media_idx {
+            sim.update_source(&unique_images[0]);
+            *last_media_idx = m_idx;
+        }
+        Ok((frame_entries, SourceBatchMode::Shared))
+    } else {
+        // Clone a simulation per distinct source frame in this batch
+        let sims: Vec<Box<dyn PuzzleSimulation>> = unique_images
+            .into_par_iter()
+            .map(|img| {
+                let mut s = sim.clone_box();
+                s.update_source(&img);
+                s
+            })
+            .collect();
+        *last_media_idx = usize::MAX;
+        Ok((frame_entries, SourceBatchMode::PerFrame(sims)))
+    }
+}
+
 fn export_mp4(
     sim: &mut Box<dyn PuzzleSimulation>,
     timing: &TimingConfig,
@@ -718,20 +837,27 @@ fn export_mp4(
             buf
         })
     });
-    let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(12);
+
+    let batch_size = adaptive_batch_size(w, h);
+    let channel_cap = (batch_size / 2).clamp(4, 16);
+    let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(channel_cap);
+    let (return_tx, return_rx) = mpsc::channel::<Vec<u8>>();
 
     let writer_handle = std::thread::spawn(move || -> Result<()> {
         for raw_frame in rx {
             stdin
                 .write_all(&raw_frame)
                 .context("Failed to write frame to ffmpeg")?;
+            let _ = return_tx.send(raw_frame);
         }
         drop(stdin);
         Ok(())
     });
 
-    const BATCH_SIZE: usize = 16;
+    let frame_bytes = (w as usize) * (h as usize) * 4;
     let mut last_media_idx = usize::MAX;
+    let mut resized_cache: std::collections::HashMap<usize, Arc<RgbaImage>> = std::collections::HashMap::new();
+    let mut hold_cache: Option<(usize, Vec<u8>)> = None;
     let mut f = 0u32;
     let mut render_err: Option<anyhow::Error> = None;
 
@@ -743,62 +869,85 @@ fn export_mp4(
             bail!("Export cancelled by user");
         }
 
-        let time_sec = f as f32 / timing.fps as f32;
-        let batch_media_idx = if let Some(ref mut s) = streamer {
-            let (idx, img) = s.frame_at_time(time_sec)?;
-            if idx != last_media_idx {
-                sim.update_source(img);
-                last_media_idx = idx;
-            }
-            idx
-        } else {
-            let idx = media.frame_index_at_time(time_sec);
-            if idx != last_media_idx {
-                let resized = resize_to_even(&media.frames[idx], w, h);
-                sim.update_source(&resized);
-                last_media_idx = idx;
-            }
-            idx
-        };
+        let end_f = (f + batch_size as u32).min(total_frames);
+        let batch_indices: Vec<u32> = (f..end_f).collect();
+        f = end_f;
 
-        // Collect a batch of consecutive frames sharing the same source media frame
-        let mut batch_indices = Vec::with_capacity(BATCH_SIZE);
-        let stream_fps = streamer.as_ref().map(|s| s.fps);
-        while f < total_frames && batch_indices.len() < BATCH_SIZE {
-            let t = f as f32 / timing.fps as f32;
-            let next_idx = if let Some(sfps) = stream_fps {
-                (t.max(0.0) * sfps).floor() as usize
+        let (frame_entries, batch_mode) = prepare_batch_sources(
+            sim,
+            &batch_indices,
+            timing,
+            media,
+            w,
+            h,
+            &mut streamer,
+            &mut resized_cache,
+            &mut last_media_idx,
+        )?;
+
+        // Pull recycled buffers from writer thread or allocate as needed
+        let mut buffers: Vec<Vec<u8>> = Vec::with_capacity(frame_entries.len());
+        for _ in 0..frame_entries.len() {
+            if let Ok(mut buf) = return_rx.try_recv() {
+                if buf.len() != frame_bytes {
+                    buf.resize(frame_bytes, 0);
+                }
+                buffers.push(buf);
             } else {
-                media.frame_index_at_time(t)
-            };
-            if next_idx != batch_media_idx {
-                break;
+                buffers.push(vec![0u8; frame_bytes]);
             }
-            batch_indices.push(f);
-            f += 1;
         }
 
+        // Pre-populate hold cache if this batch has Hold frames and cache is missing/stale
         let sim_ref: &dyn PuzzleSimulation = sim.as_ref();
-        let rendered_batch: Vec<Vec<u8>> = batch_indices
+        let hold_cache_ref: Option<&(usize, Vec<u8>)> = hold_cache.as_ref();
+
+        let rendered_batch: Vec<(usize, bool, Vec<u8>)> = frame_entries
             .into_par_iter()
-            .map(|frame_idx| {
-                let mut frame_buf = RgbaImage::new(w, h);
-                match timing.playback_state_at_frame(frame_idx) {
-                    crate::puzzle::PlaybackPhase::Solve(p) => {
-                        sim_ref.render_frame(p, &mut frame_buf)
-                    }
-                    crate::puzzle::PlaybackPhase::Hold => {
-                        sim_ref.render_frame(1.0, &mut frame_buf)
-                    }
-                    crate::puzzle::PlaybackPhase::Rollback(p) => {
-                        sim_ref.render_rollback_frame(p, &mut frame_buf)
+            .zip(buffers.into_par_iter())
+            .map(|((frame_idx, media_idx, slot), raw_buf)| {
+                let state = timing.playback_state_at_frame(frame_idx);
+                if let crate::puzzle::PlaybackPhase::Hold = state {
+                    if let Some((cached_idx, cached_bytes)) = hold_cache_ref {
+                        if *cached_idx == media_idx {
+                            let mut buf = raw_buf;
+                            buf.copy_from_slice(cached_bytes);
+                            return (media_idx, true, buf);
+                        }
                     }
                 }
-                frame_buf.into_raw()
+
+                let target_sim: &dyn PuzzleSimulation = match &batch_mode {
+                    SourceBatchMode::Static | SourceBatchMode::Shared => sim_ref,
+                    SourceBatchMode::PerFrame(sims) => sims[slot].as_ref(),
+                    SourceBatchMode::_Phantom(_) => unreachable!(),
+                };
+
+                let mut frame_buf = RgbaImage::from_raw(w, h, raw_buf)
+                    .unwrap_or_else(|| RgbaImage::new(w, h));
+                match state {
+                    crate::puzzle::PlaybackPhase::Solve(p) => {
+                        target_sim.render_frame(p, &mut frame_buf)
+                    }
+                    crate::puzzle::PlaybackPhase::Hold => {
+                        target_sim.render_frame(1.0, &mut frame_buf)
+                    }
+                    crate::puzzle::PlaybackPhase::Rollback(p) => {
+                        target_sim.render_rollback_frame(p, &mut frame_buf)
+                    }
+                }
+                let is_hold = matches!(state, crate::puzzle::PlaybackPhase::Hold);
+                (media_idx, is_hold, frame_buf.into_raw())
             })
             .collect();
 
-        for raw_frame in rendered_batch {
+        for (media_idx, is_hold, raw_frame) in rendered_batch {
+            if is_hold {
+                let needs_cache = hold_cache.as_ref().map(|(id, _)| *id != media_idx).unwrap_or(true);
+                if needs_cache {
+                    hold_cache = Some((media_idx, raw_frame.clone()));
+                }
+            }
             if progress.is_cancelled.load(Ordering::Relaxed) {
                 drop(tx);
                 let _ = child.kill();
@@ -858,43 +1007,98 @@ fn export_gif(
     let mut encoder = gif::Encoder::new(file, w, h, &[])?;
     encoder.set_repeat(gif::Repeat::Infinite)?;
 
-    let mut frame_buf = RgbaImage::new(w as u32, h as u32);
     let delay_centisec = ((100.0 / timing.fps as f32).round().max(1.0)) as u16;
-    let mut last_media_idx = usize::MAX;
+    let batch_size = adaptive_batch_size(w_u32, h_u32);
+    let frame_bytes = (w_u32 as usize) * (h_u32 as usize) * 4;
 
-    for f in 0..total_frames {
+    let mut last_media_idx = usize::MAX;
+    let mut resized_cache: std::collections::HashMap<usize, Arc<RgbaImage>> = std::collections::HashMap::new();
+    let mut hold_cache: Option<(usize, Vec<u8>)> = None;
+    let mut f = 0u32;
+
+    while f < total_frames {
         if progress.is_cancelled.load(Ordering::Relaxed) {
             bail!("Export cancelled by user");
         }
 
-        let time_sec = f as f32 / timing.fps as f32;
-        if let Some(ref mut s) = streamer {
-            let (media_idx, img) = s.frame_at_time(time_sec)?;
-            if media_idx != last_media_idx {
-                sim.update_source(img);
-                last_media_idx = media_idx;
+        let end_f = (f + batch_size as u32).min(total_frames);
+        let batch_indices: Vec<u32> = (f..end_f).collect();
+        f = end_f;
+
+        let (frame_entries, batch_mode) = prepare_batch_sources(
+            sim,
+            &batch_indices,
+            timing,
+            media,
+            w_u32,
+            h_u32,
+            &mut streamer,
+            &mut resized_cache,
+            &mut last_media_idx,
+        )?;
+
+        let sim_ref: &dyn PuzzleSimulation = sim.as_ref();
+        let hold_cache_ref: Option<&(usize, Vec<u8>)> = hold_cache.as_ref();
+
+        // Render and NeuQuant-quantize every frame in the batch in parallel
+        let quantized_batch: Vec<(usize, bool, Vec<u8>, gif::Frame<'static>)> = frame_entries
+            .into_par_iter()
+            .map(|(frame_idx, media_idx, slot)| {
+                let state = timing.playback_state_at_frame(frame_idx);
+                let mut raw_pixels = if let crate::puzzle::PlaybackPhase::Hold = state {
+                    if let Some((cached_idx, cached_bytes)) = hold_cache_ref {
+                        if *cached_idx == media_idx {
+                            cached_bytes.clone()
+                        } else {
+                            Vec::new()
+                        }
+                    } else {
+                        Vec::new()
+                    }
+                } else {
+                    Vec::new()
+                };
+
+                if raw_pixels.is_empty() {
+                    let target_sim: &dyn PuzzleSimulation = match &batch_mode {
+                        SourceBatchMode::Static | SourceBatchMode::Shared => sim_ref,
+                        SourceBatchMode::PerFrame(sims) => sims[slot].as_ref(),
+                        SourceBatchMode::_Phantom(_) => unreachable!(),
+                    };
+
+                    let mut frame_buf = RgbaImage::new(w_u32, h_u32);
+                    match state {
+                        crate::puzzle::PlaybackPhase::Solve(p) => target_sim.render_frame(p, &mut frame_buf),
+                        crate::puzzle::PlaybackPhase::Hold => target_sim.render_frame(1.0, &mut frame_buf),
+                        crate::puzzle::PlaybackPhase::Rollback(p) => target_sim.render_rollback_frame(p, &mut frame_buf),
+                    }
+                    raw_pixels = frame_buf.into_raw();
+                }
+
+                let is_hold = matches!(state, crate::puzzle::PlaybackPhase::Hold);
+                let cached_copy = if is_hold && hold_cache_ref.map(|(id, _)| *id != media_idx).unwrap_or(true) {
+                    raw_pixels.clone()
+                } else {
+                    Vec::new()
+                };
+
+                debug_assert_eq!(raw_pixels.len(), frame_bytes);
+                let mut gif_frame = gif::Frame::from_rgba_speed(w, h, &mut raw_pixels, 10);
+                gif_frame.delay = delay_centisec;
+                (media_idx, is_hold, cached_copy, gif_frame)
+            })
+            .collect();
+
+        for (media_idx, is_hold, cached_copy, gif_frame) in quantized_batch {
+            if progress.is_cancelled.load(Ordering::Relaxed) {
+                bail!("Export cancelled by user");
             }
-        } else {
-            let media_idx = media.frame_index_at_time(time_sec);
-            if media_idx != last_media_idx {
-                let resized = resize_to_even(&media.frames[media_idx], w as u32, h as u32);
-                sim.update_source(&resized);
-                last_media_idx = media_idx;
+            if is_hold && !cached_copy.is_empty() {
+                hold_cache = Some((media_idx, cached_copy));
             }
+            encoder.write_frame(&gif_frame)?;
+            progress.current_frame.fetch_add(1, Ordering::Relaxed);
         }
-
-        match timing.playback_state_at_frame(f) {
-            crate::puzzle::PlaybackPhase::Solve(p) => sim.render_frame(p, &mut frame_buf),
-            crate::puzzle::PlaybackPhase::Hold => sim.render_frame(1.0, &mut frame_buf),
-            crate::puzzle::PlaybackPhase::Rollback(p) => sim.render_rollback_frame(p, &mut frame_buf),
-        }
-
-        let mut pixels = frame_buf.as_raw().clone();
-        let mut frame = gif::Frame::from_rgba_speed(w, h, &mut pixels, 10);
-        frame.delay = delay_centisec;
-        encoder.write_frame(&frame)?;
-
-        progress.current_frame.store(f + 1, Ordering::Relaxed);
     }
 
     progress.is_done.store(true, Ordering::Relaxed);

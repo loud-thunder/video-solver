@@ -1,6 +1,7 @@
 use image::{Rgba, RgbaImage};
 use rand::{seq::SliceRandom, Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
+use rayon::prelude::*;
 
 use super::{drawing, PuzzleKind, PuzzleSimulation};
 
@@ -8,6 +9,7 @@ use super::{drawing, PuzzleKind, PuzzleSimulation};
 // 23. FALLING SAND GRAIN FLOW
 // ============================================================================
 
+#[derive(Clone)]
 pub struct SandFlowPuzzle {
     original: RgbaImage,
     columns: usize,
@@ -40,6 +42,7 @@ impl PuzzleSimulation for SandFlowPuzzle {
     fn update_source(&mut self, image: &RgbaImage) {
         self.original = image.clone();
     }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::SandFlow
     }
@@ -58,7 +61,7 @@ impl PuzzleSimulation for SandFlowPuzzle {
         let col_w = wf / self.columns as f32;
 
         if progress >= 0.9999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
@@ -114,6 +117,7 @@ impl PuzzleSimulation for SandFlowPuzzle {
 // 24. VISCOUS FLUID DROPLETS
 // ============================================================================
 
+#[derive(Clone)]
 pub struct FluidDropletsPuzzle {
     original: RgbaImage,
     droplets: Vec<(f32, f32, f32, f32)>, // (target_x, target_y, splash_radius, start_delay)
@@ -147,6 +151,7 @@ impl PuzzleSimulation for FluidDropletsPuzzle {
     fn update_source(&mut self, image: &RgbaImage) {
         self.original = image.clone();
     }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::FluidDroplets
     }
@@ -162,7 +167,7 @@ impl PuzzleSimulation for FluidDropletsPuzzle {
         let h = self.original.height();
 
         if progress >= 0.9999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
@@ -220,6 +225,7 @@ impl PuzzleSimulation for FluidDropletsPuzzle {
 // 25. GRAVITATIONAL LENSING VORTEX
 // ============================================================================
 
+#[derive(Clone)]
 pub struct GravityLensPuzzle {
     original: RgbaImage,
     black_hole_center: (f32, f32),
@@ -247,6 +253,7 @@ impl PuzzleSimulation for GravityLensPuzzle {
     fn update_source(&mut self, image: &RgbaImage) {
         self.original = image.clone();
     }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::GravityLens
     }
@@ -262,45 +269,52 @@ impl PuzzleSimulation for GravityLensPuzzle {
         let h = self.original.height();
 
         if progress >= 0.9999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
+        if out.width() != w || out.height() != h {
+            *out = RgbaImage::new(w, h);
+        }
         let strength = (1.0 - progress) * (1.0 - progress);
         let (cx, cy) = self.black_hole_center;
         let einstein_radius = self.mass * strength;
+        let src_raw = self.original.as_raw();
+        let stride = w as usize * 4;
 
-        for y in 0..h {
-            let dy = y as f32 - cy;
-            for x in 0..w {
-                let dx = x as f32 - cx;
-                let r = (dx * dx + dy * dy).sqrt();
+        out.as_mut()
+            .par_chunks_exact_mut(stride)
+            .enumerate()
+            .for_each(|(y, row)| {
+                let dy = y as f32 - cy;
+                for x in 0..w {
+                    let dx = x as f32 - cx;
+                    let r = (dx * dx + dy * dy).sqrt();
+                    let dst_idx = x as usize * 4;
 
-                if r < 1.0 {
-                    out.put_pixel(x, y, Rgba([0, 0, 0, 255]));
-                    continue;
+                    if r < 1.0 {
+                        row[dst_idx..dst_idx + 4].copy_from_slice(&[0, 0, 0, 255]);
+                        continue;
+                    }
+
+                    let deflection = (einstein_radius * einstein_radius) / r;
+                    let angle = dy.atan2(dx) + strength * 2.5 * (-r * 0.02).exp();
+                    let src_r = (r - deflection).max(0.0);
+
+                    let src_x = cx + angle.cos() * src_r;
+                    let src_y = cy + angle.sin() * src_r;
+
+                    let mut color = drawing::sample_bilinear_raw(src_raw, w, h, src_x, src_y);
+
+                    if (r - einstein_radius).abs() < 3.0 && strength > 0.05 {
+                        color[0] = color[0].saturating_add(80);
+                        color[1] = color[1].saturating_add(60);
+                        color[2] = color[2].saturating_add(100);
+                    }
+
+                    row[dst_idx..dst_idx + 4].copy_from_slice(&color);
                 }
-
-                // Einstein ring deflection equation: delta_theta = R_e^2 / r
-                let deflection = (einstein_radius * einstein_radius) / r;
-                let angle = dy.atan2(dx) + strength * 2.5 * (-r * 0.02).exp();
-                let src_r = (r - deflection).max(0.0);
-
-                let src_x = cx + angle.cos() * src_r;
-                let src_y = cy + angle.sin() * src_r;
-
-                let mut color = drawing::sample_bilinear(&self.original, src_x, src_y);
-
-                // Photon sphere glow
-                if (r - einstein_radius).abs() < 3.0 && strength > 0.05 {
-                    color.0[0] = color.0[0].saturating_add(80);
-                    color.0[1] = color.0[1].saturating_add(60);
-                    color.0[2] = color.0[2].saturating_add(100);
-                }
-
-                out.put_pixel(x, y, color);
-            }
-        }
+            });
     }
 
     fn render_rollback_frame(&self, progress: f32, out: &mut RgbaImage) {
@@ -312,6 +326,7 @@ impl PuzzleSimulation for GravityLensPuzzle {
 // 26. MAGNETIC FERROFLUID SPIKES
 // ============================================================================
 
+#[derive(Clone)]
 pub struct FerrofluidPuzzle {
     original: RgbaImage,
     poles: Vec<(f32, f32, f32)>, // (x, y, pole_strength)
@@ -343,6 +358,7 @@ impl PuzzleSimulation for FerrofluidPuzzle {
     fn update_source(&mut self, image: &RgbaImage) {
         self.original = image.clone();
     }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::Ferrofluid
     }
@@ -358,49 +374,60 @@ impl PuzzleSimulation for FerrofluidPuzzle {
         let h = self.original.height();
 
         if progress >= 0.9999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
-        let field_t = 1.0 - progress;
-
-        for y in 0..h {
-            let fy = y as f32;
-            for x in 0..w {
-                let fx = x as f32;
-
-                let mut bx = 0.0f32;
-                let mut by = 0.0f32;
-
-                for (px, py, s) in &self.poles {
-                    let dx = fx - px;
-                    let dy = fy - py;
-                    let dist = (dx * dx + dy * dy + 100.0).sqrt();
-                    let field = (*s * 1000.0) / (dist * dist);
-                    bx += dx * field;
-                    by += dy * field;
-                }
-
-                let spike_freq = 0.15;
-                let spike_wave = ((fx * spike_freq).sin() * (fy * spike_freq).cos()) * 12.0;
-                let displacement_x = (bx * 0.04 + spike_wave) * field_t;
-                let displacement_y = (by * 0.04 + spike_wave) * field_t;
-
-                let src_x = fx - displacement_x;
-                let src_y = fy - displacement_y;
-
-                let mut color = drawing::sample_bilinear(&self.original, src_x, src_y);
-
-                // Magnetic spike crest highlights
-                if field_t > 0.1 && (displacement_x.abs() + displacement_y.abs()) > 6.0 {
-                    color.0[0] = color.0[0].saturating_add(30);
-                    color.0[1] = color.0[1].saturating_add(35);
-                    color.0[2] = color.0[2].saturating_add(45);
-                }
-
-                out.put_pixel(x, y, color);
-            }
+        if out.width() != w || out.height() != h {
+            *out = RgbaImage::new(w, h);
         }
+        let field_t = 1.0 - progress;
+        let src_raw = self.original.as_raw();
+        let stride = w as usize * 4;
+
+        out.as_mut()
+            .par_chunks_exact_mut(stride)
+            .enumerate()
+            .for_each(|(y, row)| {
+                let fy = y as f32;
+                for x in 0..w {
+                    let fx = x as f32;
+
+                    let mut bx = 0.0f32;
+                    let mut by = 0.0f32;
+
+                    for (px, py, s) in &self.poles {
+                        let dx = fx - px;
+                        let dy = fy - py;
+                        let dist = (dx * dx + dy * dy + 100.0).sqrt();
+                        let field = (*s * 1000.0) / (dist * dist);
+                        bx += dx * field;
+                        by += dy * field;
+                    }
+
+                    let spike_freq = 0.15;
+                    let spike_wave = ((fx * spike_freq).sin() * (fy * spike_freq).cos()) * 12.0;
+                    let displacement_x = (bx * 0.04 + spike_wave) * field_t;
+                    let displacement_y = (by * 0.04 + spike_wave) * field_t;
+
+                    let mut color = drawing::sample_bilinear_raw(
+                        src_raw,
+                        w,
+                        h,
+                        fx - displacement_x,
+                        fy - displacement_y,
+                    );
+
+                    if field_t > 0.1 && (displacement_x.abs() + displacement_y.abs()) > 6.0 {
+                        color[0] = color[0].saturating_add(30);
+                        color[1] = color[1].saturating_add(35);
+                        color[2] = color[2].saturating_add(45);
+                    }
+
+                    let dst_idx = x as usize * 4;
+                    row[dst_idx..dst_idx + 4].copy_from_slice(&color);
+                }
+            });
     }
 
     fn render_rollback_frame(&self, progress: f32, out: &mut RgbaImage) {
@@ -412,6 +439,7 @@ impl PuzzleSimulation for FerrofluidPuzzle {
 // 27. FABRIC & CLOTH UNFURL
 // ============================================================================
 
+#[derive(Clone)]
 pub struct ClothUnfurlPuzzle {
     original: RgbaImage,
     fold_frequency: f32,
@@ -436,6 +464,7 @@ impl PuzzleSimulation for ClothUnfurlPuzzle {
     fn update_source(&mut self, image: &RgbaImage) {
         self.original = image.clone();
     }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::ClothUnfurl
     }
@@ -451,40 +480,44 @@ impl PuzzleSimulation for ClothUnfurlPuzzle {
         let h = self.original.height();
 
         if progress >= 0.9999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
+        if out.width() != w || out.height() != h {
+            *out = RgbaImage::new(w, h);
+        }
         let t = 1.0 - progress;
         let amp = self.crumple_amp * t * t;
         let freq = self.fold_frequency;
+        let src_raw = self.original.as_raw();
+        let stride = w as usize * 4;
 
-        for y in 0..h {
-            let fy = y as f32;
-            for x in 0..w {
-                let fx = x as f32;
+        out.as_mut()
+            .par_chunks_exact_mut(stride)
+            .enumerate()
+            .for_each(|(y, row)| {
+                let fy = y as f32;
+                for x in 0..w {
+                    let fx = x as f32;
 
-                let wave1 = (fx * freq + fy * freq * 0.7).sin();
-                let wave2 = (fy * freq * 1.3 - fx * freq * 0.5).cos();
-                let z = (wave1 + wave2) * amp;
+                    let wave1 = (fx * freq + fy * freq * 0.7).sin();
+                    let wave2 = (fy * freq * 1.3 - fx * freq * 0.5).cos();
+                    let z = (wave1 + wave2) * amp;
 
-                // 3D cloth normal approximation for fold shading
-                let dx = ((fx + 1.0) * freq + fy * freq * 0.7).sin() * amp - z;
-                let dy = ((fy + 1.0) * freq * 1.3 - fx * freq * 0.5).cos() * amp - z;
+                    let dx = ((fx + 1.0) * freq + fy * freq * 0.7).sin() * amp - z;
+                    let dy = ((fy + 1.0) * freq * 1.3 - fx * freq * 0.5).cos() * amp - z;
 
-                let shade = 1.0 + (dx * 0.03 - dy * 0.04) * t;
+                    let shade = 1.0 + (dx * 0.03 - dy * 0.04) * t;
 
-                let src_x = fx + dx * 0.6;
-                let src_y = fy + dy * 0.6;
-
-                let base = drawing::sample_bilinear(&self.original, src_x, src_y);
-                let r = ((base.0[0] as f32 * shade).clamp(0.0, 255.0)) as u8;
-                let g = ((base.0[1] as f32 * shade).clamp(0.0, 255.0)) as u8;
-                let b = ((base.0[2] as f32 * shade).clamp(0.0, 255.0)) as u8;
-
-                out.put_pixel(x, y, Rgba([r, g, b, 255]));
-            }
-        }
+                    let base = drawing::sample_bilinear_raw(src_raw, w, h, fx + dx * 0.6, fy + dy * 0.6);
+                    let dst_idx = x as usize * 4;
+                    row[dst_idx] = ((base[0] as f32 * shade).clamp(0.0, 255.0)) as u8;
+                    row[dst_idx + 1] = ((base[1] as f32 * shade).clamp(0.0, 255.0)) as u8;
+                    row[dst_idx + 2] = ((base[2] as f32 * shade).clamp(0.0, 255.0)) as u8;
+                    row[dst_idx + 3] = 255;
+                }
+            });
     }
 
     fn render_rollback_frame(&self, progress: f32, out: &mut RgbaImage) {
@@ -496,6 +529,7 @@ impl PuzzleSimulation for ClothUnfurlPuzzle {
 // 28. BUBBLE RAFT COALESCENCE
 // ============================================================================
 
+#[derive(Clone)]
 pub struct BubbleRaftPuzzle {
     original: RgbaImage,
     bubble_centers: Vec<(f32, f32, f32, f32)>, // (x, y, radius, pop_threshold)
@@ -533,6 +567,7 @@ impl PuzzleSimulation for BubbleRaftPuzzle {
     fn update_source(&mut self, image: &RgbaImage) {
         self.original = image.clone();
     }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::BubbleRaft
     }
@@ -548,11 +583,11 @@ impl PuzzleSimulation for BubbleRaftPuzzle {
         let h = self.original.height();
 
         if progress >= 0.9999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
-        *out = self.original.clone();
+        drawing::copy_image_raw(&self.original, out);
 
         // Overlay un-popped soap bubbles
         for (cx, cy, radius, pop_t) in &self.bubble_centers {
@@ -604,6 +639,7 @@ impl PuzzleSimulation for BubbleRaftPuzzle {
 // 29. BOIDS FLOCKING SWARM
 // ============================================================================
 
+#[derive(Clone)]
 pub struct BoidFlockPuzzle {
     original: RgbaImage,
     boids: Vec<(f32, f32, f32, f32, f32, f32)>, // (home_x, home_y, start_x, start_y, mid_cx, mid_cy)
@@ -650,6 +686,7 @@ impl PuzzleSimulation for BoidFlockPuzzle {
     fn update_source(&mut self, image: &RgbaImage) {
         self.original = image.clone();
     }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::BoidFlock
     }
@@ -665,7 +702,7 @@ impl PuzzleSimulation for BoidFlockPuzzle {
         let h = self.original.height();
 
         if progress >= 0.9999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
@@ -713,6 +750,7 @@ impl PuzzleSimulation for BoidFlockPuzzle {
 // 30. PACHINKO PEG DROP
 // ============================================================================
 
+#[derive(Clone)]
 pub struct PachinkoDropPuzzle {
     original: RgbaImage,
     bins: usize,
@@ -739,6 +777,7 @@ impl PuzzleSimulation for PachinkoDropPuzzle {
     fn update_source(&mut self, image: &RgbaImage) {
         self.original = image.clone();
     }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::PachinkoDrop
     }
@@ -754,7 +793,7 @@ impl PuzzleSimulation for PachinkoDropPuzzle {
         let h = self.original.height();
 
         if progress >= 0.9999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
@@ -813,6 +852,7 @@ impl PuzzleSimulation for PachinkoDropPuzzle {
 // 31. JELLY SPRING LATTICE
 // ============================================================================
 
+#[derive(Clone)]
 pub struct JellyLatticePuzzle {
     original: RgbaImage,
     damping: f32,
@@ -836,6 +876,7 @@ impl PuzzleSimulation for JellyLatticePuzzle {
     fn update_source(&mut self, image: &RgbaImage) {
         self.original = image.clone();
     }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::JellyLattice
     }
@@ -851,35 +892,45 @@ impl PuzzleSimulation for JellyLatticePuzzle {
         let h = self.original.height();
 
         if progress >= 0.9999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
+        if out.width() != w || out.height() != h {
+            *out = RgbaImage::new(w, h);
+        }
         let decay = (-self.damping * progress).exp();
         let phase = progress * std::f32::consts::TAU * 5.0;
         let amplitude = 28.0 * decay;
-
         let k = self.lattice_freq * std::f32::consts::PI / w as f32;
+        let amp_cos = amplitude * phase.cos();
+        let amp_sin = amplitude * phase.sin();
+        let src_raw = self.original.as_raw();
+        let stride = w as usize * 4;
 
-        for y in 0..h {
-            let fy = y as f32;
-            for x in 0..w {
-                let fx = x as f32;
+        out.as_mut()
+            .par_chunks_exact_mut(stride)
+            .enumerate()
+            .for_each(|(y, row)| {
+                let fy = y as f32;
+                let cos_ky = (fy * k).cos();
+                let sin_ky = (fy * k).sin();
+                for x in 0..w {
+                    let fx = x as f32;
+                    let mode_x = (fx * k).sin() * cos_ky;
+                    let mode_y = (fx * k).cos() * sin_ky;
 
-                // 2D standing wave damped harmonic oscillator
-                let mode_x = (fx * k).sin() * (fy * k).cos();
-                let mode_y = (fx * k).cos() * (fy * k).sin();
-
-                let disp_x = mode_x * amplitude * phase.cos();
-                let disp_y = mode_y * amplitude * phase.sin();
-
-                let src_x = fx + disp_x;
-                let src_y = fy + disp_y;
-
-                let px = drawing::sample_bilinear(&self.original, src_x, src_y);
-                out.put_pixel(x, y, px);
-            }
-        }
+                    let px = drawing::sample_bilinear_raw(
+                        src_raw,
+                        w,
+                        h,
+                        fx + mode_x * amp_cos,
+                        fy + mode_y * amp_sin,
+                    );
+                    let dst_idx = x as usize * 4;
+                    row[dst_idx..dst_idx + 4].copy_from_slice(&px);
+                }
+            });
     }
 
     fn render_rollback_frame(&self, progress: f32, out: &mut RgbaImage) {

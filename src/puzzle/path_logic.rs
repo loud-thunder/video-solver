@@ -8,6 +8,7 @@ use super::{drawing, PuzzleKind, PuzzleSimulation};
 // 18. MAZE SPANNING-TREE REVEAL
 // ============================================================================
 
+#[derive(Clone)]
 pub struct MazeSolverPuzzle {
     original: RgbaImage,
     grid_w: usize,
@@ -114,6 +115,7 @@ impl MazeSolverPuzzle {
 
 impl PuzzleSimulation for MazeSolverPuzzle {
     fn update_source(&mut self, image: &RgbaImage) { self.original = image.clone(); }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::MazeSolver
     }
@@ -128,7 +130,7 @@ impl PuzzleSimulation for MazeSolverPuzzle {
 
     fn render_frame(&self, progress: f32, out: &mut RgbaImage) {
         if progress >= 0.999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
@@ -195,7 +197,7 @@ impl PuzzleSimulation for MazeSolverPuzzle {
 
     fn render_rollback_frame(&self, progress: f32, out: &mut RgbaImage) {
         if progress <= 0.001 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
@@ -265,6 +267,7 @@ impl PuzzleSimulation for MazeSolverPuzzle {
 // 19. NONOGRAM LOGIC FILL
 // ============================================================================
 
+#[derive(Clone)]
 pub struct NonogramFillPuzzle {
     original: RgbaImage,
     grid_size: usize,
@@ -294,6 +297,7 @@ impl NonogramFillPuzzle {
 
 impl PuzzleSimulation for NonogramFillPuzzle {
     fn update_source(&mut self, image: &RgbaImage) { self.original = image.clone(); }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::NonogramFill
     }
@@ -309,7 +313,7 @@ impl PuzzleSimulation for NonogramFillPuzzle {
 
     fn render_frame(&self, progress: f32, out: &mut RgbaImage) {
         if progress >= 0.999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
@@ -357,7 +361,7 @@ impl PuzzleSimulation for NonogramFillPuzzle {
 
     fn render_rollback_frame(&self, progress: f32, out: &mut RgbaImage) {
         if progress <= 0.001 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
@@ -406,6 +410,7 @@ impl PuzzleSimulation for NonogramFillPuzzle {
 // 20. DELAUNAY TRIANGULATION
 // ============================================================================
 
+#[derive(Clone)]
 pub struct DelaunayMeshPuzzle {
     original: RgbaImage,
     nodes: Vec<(f32, f32)>,
@@ -464,6 +469,7 @@ impl DelaunayMeshPuzzle {
 
 impl PuzzleSimulation for DelaunayMeshPuzzle {
     fn update_source(&mut self, image: &RgbaImage) { self.original = image.clone(); }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::DelaunayMesh
     }
@@ -479,7 +485,7 @@ impl PuzzleSimulation for DelaunayMeshPuzzle {
 
     fn render_frame(&self, progress: f32, out: &mut RgbaImage) {
         if progress >= 0.999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
@@ -540,7 +546,7 @@ impl PuzzleSimulation for DelaunayMeshPuzzle {
 
     fn render_rollback_frame(&self, progress: f32, out: &mut RgbaImage) {
         if progress <= 0.001 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
@@ -604,6 +610,7 @@ impl PuzzleSimulation for DelaunayMeshPuzzle {
 // 21. SCRATCH-OFF FOIL BRUSH
 // ============================================================================
 
+#[derive(Clone)]
 pub struct ScratchRevealPuzzle {
     original: RgbaImage,
     brush_path: Vec<(f32, f32)>,
@@ -643,6 +650,7 @@ impl ScratchRevealPuzzle {
 
 impl PuzzleSimulation for ScratchRevealPuzzle {
     fn update_source(&mut self, image: &RgbaImage) { self.original = image.clone(); }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::ScratchReveal
     }
@@ -657,7 +665,7 @@ impl PuzzleSimulation for ScratchRevealPuzzle {
 
     fn render_frame(&self, progress: f32, out: &mut RgbaImage) {
         if progress >= 0.999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
@@ -715,7 +723,7 @@ impl PuzzleSimulation for ScratchRevealPuzzle {
 
     fn render_rollback_frame(&self, progress: f32, out: &mut RgbaImage) {
         if progress <= 0.001 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
@@ -774,6 +782,7 @@ impl PuzzleSimulation for ScratchRevealPuzzle {
 // 22. COLOR-BY-NUMBER FLOOD FILL
 // ============================================================================
 
+#[derive(Clone)]
 pub struct ColorByNumberPuzzle {
     original: RgbaImage,
     cluster_map: Vec<u8>, // palette index per pixel
@@ -833,6 +842,7 @@ impl ColorByNumberPuzzle {
 
 impl PuzzleSimulation for ColorByNumberPuzzle {
     fn update_source(&mut self, image: &RgbaImage) { self.original = image.clone(); }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::ColorByNumber
     }
@@ -848,7 +858,7 @@ impl PuzzleSimulation for ColorByNumberPuzzle {
 
     fn render_frame(&self, progress: f32, out: &mut RgbaImage) {
         if progress >= 0.999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
@@ -888,7 +898,7 @@ impl PuzzleSimulation for ColorByNumberPuzzle {
 
     fn render_rollback_frame(&self, progress: f32, out: &mut RgbaImage) {
         if progress <= 0.001 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
@@ -928,6 +938,7 @@ impl PuzzleSimulation for ColorByNumberPuzzle {
 // 50. TRAVELING SALESPERSON TOUR
 // ============================================================================
 
+#[derive(Clone)]
 pub struct TSPTourPuzzle {
     original: RgbaImage,
     tour: Vec<(f32, f32)>,
@@ -983,6 +994,7 @@ impl PuzzleSimulation for TSPTourPuzzle {
     fn update_source(&mut self, image: &RgbaImage) {
         self.original = image.clone();
     }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::TSPTour
     }
@@ -999,7 +1011,7 @@ impl PuzzleSimulation for TSPTourPuzzle {
         let h = self.original.height();
 
         if progress >= 0.9999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
@@ -1066,6 +1078,7 @@ impl PuzzleSimulation for TSPTourPuzzle {
 // 51. A* DIJKSTRA COST WAVEFRONT
 // ============================================================================
 
+#[derive(Clone)]
 pub struct DijkstraWavePuzzle {
     original: RgbaImage,
     cost_field: Vec<f32>,
@@ -1108,6 +1121,7 @@ impl PuzzleSimulation for DijkstraWavePuzzle {
     fn update_source(&mut self, image: &RgbaImage) {
         self.original = image.clone();
     }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::DijkstraWave
     }
@@ -1123,7 +1137,7 @@ impl PuzzleSimulation for DijkstraWavePuzzle {
         let h = self.original.height();
 
         if progress >= 0.9999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
@@ -1176,6 +1190,7 @@ impl PuzzleSimulation for DijkstraWavePuzzle {
 // 52. VORONOI STIPPLING LLOYD RELAX
 // ============================================================================
 
+#[derive(Clone)]
 pub struct VoronoiStipplingPuzzle {
     original: RgbaImage,
     stipples: Vec<(f32, f32, f32)>, // (x, y, target_radius)
@@ -1208,6 +1223,7 @@ impl PuzzleSimulation for VoronoiStipplingPuzzle {
     fn update_source(&mut self, image: &RgbaImage) {
         self.original = image.clone();
     }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::VoronoiStippling
     }
@@ -1223,7 +1239,7 @@ impl PuzzleSimulation for VoronoiStipplingPuzzle {
         let h = self.original.height();
 
         if progress >= 0.9999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
