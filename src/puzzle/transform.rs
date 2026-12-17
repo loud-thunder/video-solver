@@ -1,4 +1,4 @@
-use image::{Rgba, RgbaImage};
+use image::RgbaImage;
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use rayon::prelude::*;
@@ -9,6 +9,7 @@ use super::{drawing, PuzzleKind, PuzzleSimulation};
 // 13. SWIRL VORTEX UNWIND
 // ============================================================================
 
+#[derive(Clone)]
 pub struct SwirlVortexPuzzle {
     original: RgbaImage,
     centers: Vec<(f32, f32, f32, f32)>, // (cx, cy, radius, max_angle)
@@ -44,6 +45,7 @@ impl SwirlVortexPuzzle {
 
 impl PuzzleSimulation for SwirlVortexPuzzle {
     fn update_source(&mut self, image: &RgbaImage) { self.original = image.clone(); }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::SwirlVortex
     }
@@ -58,18 +60,23 @@ impl PuzzleSimulation for SwirlVortexPuzzle {
 
     fn render_frame(&self, progress: f32, out: &mut RgbaImage) {
         if progress >= 0.999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
         let w = self.original.width();
         let h = self.original.height();
+        if out.width() != w || out.height() != h {
+            *out = RgbaImage::new(w, h);
+        }
         let ease = 1.0 - progress;
+        let src_raw = self.original.as_raw();
+        let stride = w as usize * 4;
 
-        let raw_pixels: Vec<u8> = (0..h)
-            .into_par_iter()
-            .flat_map(|y| {
-                let mut row = Vec::with_capacity(w as usize * 4);
+        out.as_mut()
+            .par_chunks_exact_mut(stride)
+            .enumerate()
+            .for_each(|(y, row)| {
                 let py = y as f32;
                 for x in 0..w {
                     let mut cur_x = x as f32;
@@ -90,33 +97,33 @@ impl PuzzleSimulation for SwirlVortexPuzzle {
                         }
                     }
 
-                    let color = drawing::sample_bilinear(&self.original, cur_x, cur_y);
-                    row.extend_from_slice(&color.0);
+                    let color = drawing::sample_bilinear_raw(src_raw, w, h, cur_x, cur_y);
+                    let px = x as usize * 4;
+                    row[px..px + 4].copy_from_slice(&color);
                 }
-                row
-            })
-            .collect();
-
-        if let Some(buf) = RgbaImage::from_raw(w, h, raw_pixels) {
-            *out = buf;
-        }
+            });
     }
 
     fn render_rollback_frame(&self, progress: f32, out: &mut RgbaImage) {
         if progress <= 0.001 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
         let w = self.original.width();
         let h = self.original.height();
+        if out.width() != w || out.height() != h {
+            *out = RgbaImage::new(w, h);
+        }
         let ease = progress * progress * (3.0 - 2.0 * progress);
         let ripple = progress * (1.0 - progress) * 2.5;
+        let src_raw = self.original.as_raw();
+        let stride = w as usize * 4;
 
-        let raw_pixels: Vec<u8> = (0..h)
-            .into_par_iter()
-            .flat_map(|y| {
-                let mut row = Vec::with_capacity(w as usize * 4);
+        out.as_mut()
+            .par_chunks_exact_mut(stride)
+            .enumerate()
+            .for_each(|(y, row)| {
                 let py = y as f32;
                 for x in 0..w {
                     let mut cur_x = x as f32;
@@ -137,16 +144,11 @@ impl PuzzleSimulation for SwirlVortexPuzzle {
                         }
                     }
 
-                    let color = drawing::sample_bilinear(&self.original, cur_x, cur_y);
-                    row.extend_from_slice(&color.0);
+                    let color = drawing::sample_bilinear_raw(src_raw, w, h, cur_x, cur_y);
+                    let px = x as usize * 4;
+                    row[px..px + 4].copy_from_slice(&color);
                 }
-                row
-            })
-            .collect();
-
-        if let Some(buf) = RgbaImage::from_raw(w, h, raw_pixels) {
-            *out = buf;
-        }
+            });
     }
 }
 
@@ -154,6 +156,7 @@ impl PuzzleSimulation for SwirlVortexPuzzle {
 // 14. SINE WAVE PHASE ALIGNMENT
 // ============================================================================
 
+#[derive(Clone)]
 pub struct WavePhaseAlignPuzzle {
     original: RgbaImage,
     harmonics: Vec<(f32, f32, f32, bool)>, // (frequency, amplitude, phase, is_x)
@@ -182,6 +185,7 @@ impl WavePhaseAlignPuzzle {
 
 impl PuzzleSimulation for WavePhaseAlignPuzzle {
     fn update_source(&mut self, image: &RgbaImage) { self.original = image.clone(); }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::WavePhaseAlign
     }
@@ -197,19 +201,24 @@ impl PuzzleSimulation for WavePhaseAlignPuzzle {
 
     fn render_frame(&self, progress: f32, out: &mut RgbaImage) {
         if progress >= 0.999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
         let w = self.original.width();
         let h = self.original.height();
+        if out.width() != w || out.height() != h {
+            *out = RgbaImage::new(w, h);
+        }
         let total = self.total_steps();
         let target_f = progress * total as f32;
+        let src_raw = self.original.as_raw();
+        let stride = w as usize * 4;
 
-        let raw_pixels: Vec<u8> = (0..h)
-            .into_par_iter()
-            .flat_map(|y| {
-                let mut row = Vec::with_capacity(w as usize * 4);
+        out.as_mut()
+            .par_chunks_exact_mut(stride)
+            .enumerate()
+            .for_each(|(y, row)| {
                 let py = y as f32;
                 for x in 0..w {
                     let px = x as f32;
@@ -227,35 +236,33 @@ impl PuzzleSimulation for WavePhaseAlignPuzzle {
                         }
                     }
 
-                    let sx = px + off_x;
-                    let sy = py + off_y;
-                    let color = drawing::sample_bilinear(&self.original, sx, sy);
-                    row.extend_from_slice(&color.0);
+                    let color = drawing::sample_bilinear_raw(src_raw, w, h, px + off_x, py + off_y);
+                    let dst_idx = x as usize * 4;
+                    row[dst_idx..dst_idx + 4].copy_from_slice(&color);
                 }
-                row
-            })
-            .collect();
-
-        if let Some(buf) = RgbaImage::from_raw(w, h, raw_pixels) {
-            *out = buf;
-        }
+            });
     }
 
     fn render_rollback_frame(&self, progress: f32, out: &mut RgbaImage) {
         if progress <= 0.001 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
         let w = self.original.width();
         let h = self.original.height();
+        if out.width() != w || out.height() != h {
+            *out = RgbaImage::new(w, h);
+        }
         let total = self.total_steps();
         let target_f = progress * total as f32;
+        let src_raw = self.original.as_raw();
+        let stride = w as usize * 4;
 
-        let raw_pixels: Vec<u8> = (0..h)
-            .into_par_iter()
-            .flat_map(|y| {
-                let mut row = Vec::with_capacity(w as usize * 4);
+        out.as_mut()
+            .par_chunks_exact_mut(stride)
+            .enumerate()
+            .for_each(|(y, row)| {
                 let py = y as f32;
                 for x in 0..w {
                     let px = x as f32;
@@ -275,18 +282,11 @@ impl PuzzleSimulation for WavePhaseAlignPuzzle {
                         }
                     }
 
-                    let sx = px + off_x;
-                    let sy = py + off_y;
-                    let color = drawing::sample_bilinear(&self.original, sx, sy);
-                    row.extend_from_slice(&color.0);
+                    let color = drawing::sample_bilinear_raw(src_raw, w, h, px + off_x, py + off_y);
+                    let dst_idx = x as usize * 4;
+                    row[dst_idx..dst_idx + 4].copy_from_slice(&color);
                 }
-                row
-            })
-            .collect();
-
-        if let Some(buf) = RgbaImage::from_raw(w, h, raw_pixels) {
-            *out = buf;
-        }
+            });
     }
 }
 
@@ -294,6 +294,7 @@ impl PuzzleSimulation for WavePhaseAlignPuzzle {
 // 15. KALEIDOSCOPE MIRROR UNFOLD
 // ============================================================================
 
+#[derive(Clone)]
 pub struct KaleidoscopePuzzle {
     original: RgbaImage,
     folds: usize,
@@ -311,6 +312,7 @@ impl KaleidoscopePuzzle {
 
 impl PuzzleSimulation for KaleidoscopePuzzle {
     fn update_source(&mut self, image: &RgbaImage) { self.original = image.clone(); }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::KaleidoscopeUnfold
     }
@@ -325,28 +327,32 @@ impl PuzzleSimulation for KaleidoscopePuzzle {
 
     fn render_frame(&self, progress: f32, out: &mut RgbaImage) {
         if progress >= 0.999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
         let w = self.original.width();
         let h = self.original.height();
+        if out.width() != w || out.height() != h {
+            *out = RgbaImage::new(w, h);
+        }
         let cx = w as f32 * 0.5;
         let cy = h as f32 * 0.5;
         let sector_angle = std::f32::consts::TAU / self.folds as f32;
         let blend = progress * progress * (3.0 - 2.0 * progress);
+        let src_raw = self.original.as_raw();
+        let stride = w as usize * 4;
 
-        let raw_pixels: Vec<u8> = (0..h)
-            .into_par_iter()
-            .flat_map(|y| {
-                let mut row = Vec::with_capacity(w as usize * 4);
+        out.as_mut()
+            .par_chunks_exact_mut(stride)
+            .enumerate()
+            .for_each(|(y, row)| {
                 let dy = y as f32 - cy;
                 for x in 0..w {
                     let dx = x as f32 - cx;
                     let r = (dx * dx + dy * dy).sqrt();
                     let theta = dy.atan2(dx).rem_euclid(std::f32::consts::TAU);
 
-                    // Mirror within sector
                     let sector = (theta / sector_angle).floor();
                     let mut local_theta = theta - sector * sector_angle;
                     if sector as i32 % 2 == 1 {
@@ -356,44 +362,41 @@ impl PuzzleSimulation for KaleidoscopePuzzle {
                     let k_x = cx + r * local_theta.cos();
                     let k_y = cy + r * local_theta.sin();
 
-                    let k_color = drawing::sample_bilinear(&self.original, k_x, k_y);
-                    let orig_color = *self.original.get_pixel(x, y);
+                    let k_color = drawing::sample_bilinear_raw(src_raw, w, h, k_x, k_y);
+                    let orig_color = drawing::get_pixel_raw(src_raw, w, x, y as u32);
 
-                    let mut blended = [0u8; 4];
+                    let dst_idx = x as usize * 4;
                     for c in 0..3 {
-                        let v = k_color.0[c] as f32 * (1.0 - blend) + orig_color.0[c] as f32 * blend;
-                        blended[c] = v.round() as u8;
+                        let v = k_color[c] as f32 * (1.0 - blend) + orig_color[c] as f32 * blend;
+                        row[dst_idx + c] = v.round() as u8;
                     }
-                    blended[3] = 255;
-
-                    row.extend_from_slice(&blended);
+                    row[dst_idx + 3] = 255;
                 }
-                row
-            })
-            .collect();
-
-        if let Some(buf) = RgbaImage::from_raw(w, h, raw_pixels) {
-            *out = buf;
-        }
+            });
     }
 
     fn render_rollback_frame(&self, progress: f32, out: &mut RgbaImage) {
         if progress <= 0.001 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
         let w = self.original.width();
         let h = self.original.height();
+        if out.width() != w || out.height() != h {
+            *out = RgbaImage::new(w, h);
+        }
         let cx = w as f32 * 0.5;
         let cy = h as f32 * 0.5;
         let sector_angle = std::f32::consts::TAU / self.folds as f32;
         let blend = 1.0 - (progress * progress * (3.0 - 2.0 * progress));
+        let src_raw = self.original.as_raw();
+        let stride = w as usize * 4;
 
-        let raw_pixels: Vec<u8> = (0..h)
-            .into_par_iter()
-            .flat_map(|y| {
-                let mut row = Vec::with_capacity(w as usize * 4);
+        out.as_mut()
+            .par_chunks_exact_mut(stride)
+            .enumerate()
+            .for_each(|(y, row)| {
                 let dy = y as f32 - cy;
                 for x in 0..w {
                     let dx = x as f32 - cx;
@@ -409,25 +412,17 @@ impl PuzzleSimulation for KaleidoscopePuzzle {
                     let k_x = cx + r * local_theta.cos();
                     let k_y = cy + r * local_theta.sin();
 
-                    let k_color = drawing::sample_bilinear(&self.original, k_x, k_y);
-                    let orig_color = *self.original.get_pixel(x, y);
+                    let k_color = drawing::sample_bilinear_raw(src_raw, w, h, k_x, k_y);
+                    let orig_color = drawing::get_pixel_raw(src_raw, w, x, y as u32);
 
-                    let mut blended = [0u8; 4];
+                    let dst_idx = x as usize * 4;
                     for c in 0..3 {
-                        let v = k_color.0[c] as f32 * (1.0 - blend) + orig_color.0[c] as f32 * blend;
-                        blended[c] = v.round() as u8;
+                        let v = k_color[c] as f32 * (1.0 - blend) + orig_color[c] as f32 * blend;
+                        row[dst_idx + c] = v.round() as u8;
                     }
-                    blended[3] = 255;
-
-                    row.extend_from_slice(&blended);
+                    row[dst_idx + 3] = 255;
                 }
-                row
-            })
-            .collect();
-
-        if let Some(buf) = RgbaImage::from_raw(w, h, raw_pixels) {
-            *out = buf;
-        }
+            });
     }
 }
 
@@ -435,6 +430,7 @@ impl PuzzleSimulation for KaleidoscopePuzzle {
 // 16. CHROMATIC & SCANLINE GLITCH
 // ============================================================================
 
+#[derive(Clone)]
 pub struct ChromaticGlitchPuzzle {
     original: RgbaImage,
     scanline_shifts: Vec<f32>,
@@ -468,6 +464,7 @@ impl ChromaticGlitchPuzzle {
 
 impl PuzzleSimulation for ChromaticGlitchPuzzle {
     fn update_source(&mut self, image: &RgbaImage) { self.original = image.clone(); }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::ChromaticGlitch
     }
@@ -482,82 +479,81 @@ impl PuzzleSimulation for ChromaticGlitchPuzzle {
 
     fn render_frame(&self, progress: f32, out: &mut RgbaImage) {
         if progress >= 0.999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
         let w = self.original.width();
         let h = self.original.height();
+        if out.width() != w || out.height() != h {
+            *out = RgbaImage::new(w, h);
+        }
         let glitch_factor = 1.0 - (progress * progress * (3.0 - 2.0 * progress));
         let aber = self.max_aberration * glitch_factor;
+        let src_raw = self.original.as_raw();
+        let stride = w as usize * 4;
 
-        let raw_pixels: Vec<u8> = (0..h)
-            .into_par_iter()
-            .flat_map(|y| {
-                let mut row = Vec::with_capacity(w as usize * 4);
-                let line_shift = self.scanline_shifts[y as usize] * glitch_factor;
+        out.as_mut()
+            .par_chunks_exact_mut(stride)
+            .enumerate()
+            .for_each(|(y, row)| {
+                let line_shift = self.scanline_shifts[y] * glitch_factor;
                 let py = y as f32;
 
                 for x in 0..w {
                     let px = x as f32 + line_shift;
 
-                    // R shifted left, B shifted right
-                    let r_color = drawing::sample_bilinear(&self.original, px - aber, py);
-                    let g_color = drawing::sample_bilinear(&self.original, px, py);
-                    let b_color = drawing::sample_bilinear(&self.original, px + aber, py);
+                    let r_color = drawing::sample_bilinear_raw(src_raw, w, h, px - aber, py);
+                    let g_color = drawing::sample_bilinear_raw(src_raw, w, h, px, py);
+                    let b_color = drawing::sample_bilinear_raw(src_raw, w, h, px + aber, py);
 
-                    row.push(r_color.0[0]);
-                    row.push(g_color.0[1]);
-                    row.push(b_color.0[2]);
-                    row.push(255);
+                    let dst_idx = x as usize * 4;
+                    row[dst_idx] = r_color[0];
+                    row[dst_idx + 1] = g_color[1];
+                    row[dst_idx + 2] = b_color[2];
+                    row[dst_idx + 3] = 255;
                 }
-                row
-            })
-            .collect();
-
-        if let Some(buf) = RgbaImage::from_raw(w, h, raw_pixels) {
-            *out = buf;
-        }
+            });
     }
 
     fn render_rollback_frame(&self, progress: f32, out: &mut RgbaImage) {
         if progress <= 0.001 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
         let w = self.original.width();
         let h = self.original.height();
+        if out.width() != w || out.height() != h {
+            *out = RgbaImage::new(w, h);
+        }
         let glitch_factor = progress * progress * (3.0 - 2.0 * progress);
         let flare = progress * (1.0 - progress) * 1.5;
         let aber = self.max_aberration * (glitch_factor + flare);
+        let src_raw = self.original.as_raw();
+        let stride = w as usize * 4;
 
-        let raw_pixels: Vec<u8> = (0..h)
-            .into_par_iter()
-            .flat_map(|y| {
-                let mut row = Vec::with_capacity(w as usize * 4);
-                let line_shift = self.scanline_shifts[y as usize] * glitch_factor;
+        out.as_mut()
+            .par_chunks_exact_mut(stride)
+            .enumerate()
+            .for_each(|(y, row)| {
+                let line_shift = self.scanline_shifts[y] * glitch_factor;
                 let py = y as f32;
 
                 for x in 0..w {
                     let px = x as f32 + line_shift;
 
-                    let r_color = drawing::sample_bilinear(&self.original, px - aber, py);
-                    let g_color = drawing::sample_bilinear(&self.original, px, py);
-                    let b_color = drawing::sample_bilinear(&self.original, px + aber, py);
+                    let r_color = drawing::sample_bilinear_raw(src_raw, w, h, px - aber, py);
+                    let g_color = drawing::sample_bilinear_raw(src_raw, w, h, px, py);
+                    let b_color = drawing::sample_bilinear_raw(src_raw, w, h, px + aber, py);
 
-                    row.push(r_color.0[0]);
-                    row.push(g_color.0[1]);
-                    row.push(b_color.0[2]);
-                    row.push(255);
+                    let dst_idx = x as usize * 4;
+                    row[dst_idx] = r_color[0];
+                    row[dst_idx + 1] = g_color[1];
+                    row[dst_idx + 2] = b_color[2];
+                    row[dst_idx + 3] = 255;
                 }
-                row
-            })
-            .collect();
-
-        if let Some(buf) = RgbaImage::from_raw(w, h, raw_pixels) {
-            *out = buf;
-        }
+            });
     }
 }
 
@@ -565,6 +561,7 @@ impl PuzzleSimulation for ChromaticGlitchPuzzle {
 // 17. MOSAIC BLOCK COALESCE
 // ============================================================================
 
+#[derive(Clone)]
 pub struct MosaicCoalescePuzzle {
     original: RgbaImage,
     initial_block_size: u32,
@@ -582,6 +579,7 @@ impl MosaicCoalescePuzzle {
 
 impl PuzzleSimulation for MosaicCoalescePuzzle {
     fn update_source(&mut self, image: &RgbaImage) { self.original = image.clone(); }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::MosaicCoalesce
     }
@@ -596,7 +594,7 @@ impl PuzzleSimulation for MosaicCoalescePuzzle {
 
     fn render_frame(&self, progress: f32, out: &mut RgbaImage) {
         if progress >= 0.999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
@@ -606,36 +604,37 @@ impl PuzzleSimulation for MosaicCoalescePuzzle {
         let cur_block = (self.initial_block_size as f32 * ease).round() as u32;
 
         if cur_block <= 1 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
-        let raw_pixels: Vec<u8> = (0..h)
-            .into_par_iter()
-            .flat_map(|y| {
-                let mut row = Vec::with_capacity(w as usize * 4);
-                let block_y0 = (y / cur_block) * cur_block;
+        if out.width() != w || out.height() != h {
+            *out = RgbaImage::new(w, h);
+        }
+        let src_raw = self.original.as_raw();
+        let stride = w as usize * 4;
+
+        out.as_mut()
+            .par_chunks_exact_mut(stride)
+            .enumerate()
+            .for_each(|(y, row)| {
+                let block_y0 = (y as u32 / cur_block) * cur_block;
                 let sample_y = (block_y0 + cur_block / 2).min(h - 1);
 
                 for x in 0..w {
                     let block_x0 = (x / cur_block) * cur_block;
                     let sample_x = (block_x0 + cur_block / 2).min(w - 1);
 
-                    let c = self.original.get_pixel(sample_x, sample_y);
-                    row.extend_from_slice(&c.0);
+                    let c = drawing::get_pixel_raw(src_raw, w, sample_x, sample_y);
+                    let dst_idx = x as usize * 4;
+                    row[dst_idx..dst_idx + 4].copy_from_slice(&c);
                 }
-                row
-            })
-            .collect();
-
-        if let Some(buf) = RgbaImage::from_raw(w, h, raw_pixels) {
-            *out = buf;
-        }
+            });
     }
 
     fn render_rollback_frame(&self, progress: f32, out: &mut RgbaImage) {
         if progress <= 0.001 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
@@ -645,31 +644,32 @@ impl PuzzleSimulation for MosaicCoalescePuzzle {
         let cur_block = (self.initial_block_size as f32 * ease).round() as u32;
 
         if cur_block <= 1 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
-        let raw_pixels: Vec<u8> = (0..h)
-            .into_par_iter()
-            .flat_map(|y| {
-                let mut row = Vec::with_capacity(w as usize * 4);
-                let block_y0 = (y / cur_block) * cur_block;
+        if out.width() != w || out.height() != h {
+            *out = RgbaImage::new(w, h);
+        }
+        let src_raw = self.original.as_raw();
+        let stride = w as usize * 4;
+
+        out.as_mut()
+            .par_chunks_exact_mut(stride)
+            .enumerate()
+            .for_each(|(y, row)| {
+                let block_y0 = (y as u32 / cur_block) * cur_block;
                 let sample_y = (block_y0 + cur_block / 2).min(h - 1);
 
                 for x in 0..w {
                     let block_x0 = (x / cur_block) * cur_block;
                     let sample_x = (block_x0 + cur_block / 2).min(w - 1);
 
-                    let c = self.original.get_pixel(sample_x, sample_y);
-                    row.extend_from_slice(&c.0);
+                    let c = drawing::get_pixel_raw(src_raw, w, sample_x, sample_y);
+                    let dst_idx = x as usize * 4;
+                    row[dst_idx..dst_idx + 4].copy_from_slice(&c);
                 }
-                row
-            })
-            .collect();
-
-        if let Some(buf) = RgbaImage::from_raw(w, h, raw_pixels) {
-            *out = buf;
-        }
+            });
     }
 }
 
@@ -677,6 +677,7 @@ impl PuzzleSimulation for MosaicCoalescePuzzle {
 // 45. FOURIER 2D SPECTRAL SYNTHESIS
 // ============================================================================
 
+#[derive(Clone)]
 pub struct FourierSynthesisPuzzle {
     original: RgbaImage,
     bands: usize,
@@ -696,6 +697,7 @@ impl PuzzleSimulation for FourierSynthesisPuzzle {
     fn update_source(&mut self, image: &RgbaImage) {
         self.original = image.clone();
     }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::FourierSynthesis
     }
@@ -712,39 +714,42 @@ impl PuzzleSimulation for FourierSynthesisPuzzle {
         let h = self.original.height();
 
         if progress >= 0.9999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
+        if out.width() != w || out.height() != h {
+            *out = RgbaImage::new(w, h);
+        }
         let blend = progress * progress * (3.0 - 2.0 * progress);
         let max_freq = 1.0 + progress * self.bands as f32;
+        let filter_radius = ((1.0 - progress) * 24.0).max(0.0);
+        let step = (filter_radius * 0.5).max(1.0) as i32;
+        let fr_i = filter_radius as i32;
+        let src_raw = self.original.as_raw();
+        let stride = w as usize * 4;
 
-        let raw_pixels: Vec<u8> = (0..h)
-            .into_par_iter()
-            .flat_map(|y| {
-                let mut row = Vec::with_capacity(w as usize * 4);
+        out.as_mut()
+            .par_chunks_exact_mut(stride)
+            .enumerate()
+            .for_each(|(y, row)| {
                 let fy = y as f32;
                 for x in 0..w {
                     let fx = x as f32;
 
-                    // Low-pass blur approximation by pooling neighborhood based on frequency band
-                    let filter_radius = ((1.0 - progress) * 24.0).max(0.0);
                     let mut r_acc = 0u32;
                     let mut g_acc = 0u32;
                     let mut b_acc = 0u32;
                     let mut count = 0u32;
 
-                    let step = (filter_radius * 0.5).max(1.0) as i32;
-                    let fr_i = filter_radius as i32;
-
                     for dy in (-fr_i..=fr_i).step_by(step as usize) {
                         let sy = (y as i32 + dy).clamp(0, h as i32 - 1) as u32;
                         for dx in (-fr_i..=fr_i).step_by(step as usize) {
                             let sx = (x as i32 + dx).clamp(0, w as i32 - 1) as u32;
-                            let px = self.original.get_pixel(sx, sy);
-                            r_acc += px.0[0] as u32;
-                            g_acc += px.0[1] as u32;
-                            b_acc += px.0[2] as u32;
+                            let px = drawing::get_pixel_raw(src_raw, w, sx, sy);
+                            r_acc += px[0] as u32;
+                            g_acc += px[1] as u32;
+                            b_acc += px[2] as u32;
                             count += 1;
                         }
                     }
@@ -753,26 +758,20 @@ impl PuzzleSimulation for FourierSynthesisPuzzle {
                     let low_g = (g_acc / count) as u8;
                     let low_b = (b_acc / count) as u8;
 
-                    // Add subtle spatial harmonic oscillation
                     let harmonic = ((fx * 0.05 * max_freq).sin() * (fy * 0.05 * max_freq).cos() * 15.0 * (1.0 - progress)) as i16;
 
-                    let orig = self.original.get_pixel(x, y);
-                    let final_r = ((orig.0[0] as f32 * blend) + ((low_r as i16 + harmonic).clamp(0, 255) as f32 * (1.0 - blend))) as u8;
-                    let final_g = ((orig.0[1] as f32 * blend) + ((low_g as i16 + harmonic).clamp(0, 255) as f32 * (1.0 - blend))) as u8;
-                    let final_b = ((orig.0[2] as f32 * blend) + ((low_b as i16 + harmonic).clamp(0, 255) as f32 * (1.0 - blend))) as u8;
+                    let orig = drawing::get_pixel_raw(src_raw, w, x, y as u32);
+                    let final_r = ((orig[0] as f32 * blend) + ((low_r as i16 + harmonic).clamp(0, 255) as f32 * (1.0 - blend))) as u8;
+                    let final_g = ((orig[1] as f32 * blend) + ((low_g as i16 + harmonic).clamp(0, 255) as f32 * (1.0 - blend))) as u8;
+                    let final_b = ((orig[2] as f32 * blend) + ((low_b as i16 + harmonic).clamp(0, 255) as f32 * (1.0 - blend))) as u8;
 
-                    row.push(final_r);
-                    row.push(final_g);
-                    row.push(final_b);
-                    row.push(255);
+                    let dst_idx = x as usize * 4;
+                    row[dst_idx] = final_r;
+                    row[dst_idx + 1] = final_g;
+                    row[dst_idx + 2] = final_b;
+                    row[dst_idx + 3] = 255;
                 }
-                row
-            })
-            .collect();
-
-        if let Some(buf) = RgbaImage::from_raw(w, h, raw_pixels) {
-            *out = buf;
-        }
+            });
     }
 
     fn render_rollback_frame(&self, progress: f32, out: &mut RgbaImage) {
@@ -784,6 +783,7 @@ impl PuzzleSimulation for FourierSynthesisPuzzle {
 // 46. POLAR COORDINATE UNROLL
 // ============================================================================
 
+#[derive(Clone)]
 pub struct PolarUnrollPuzzle {
     original: RgbaImage,
 }
@@ -800,6 +800,7 @@ impl PuzzleSimulation for PolarUnrollPuzzle {
     fn update_source(&mut self, image: &RgbaImage) {
         self.original = image.clone();
     }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::PolarUnroll
     }
@@ -815,44 +816,40 @@ impl PuzzleSimulation for PolarUnrollPuzzle {
         let h = self.original.height();
 
         if progress >= 0.9999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
+        if out.width() != w || out.height() != h {
+            *out = RgbaImage::new(w, h);
+        }
         let t = 1.0 - progress;
         let cx = w as f32 * 0.5;
         let cy = h as f32 * 0.5;
         let max_r = ((w as f32).hypot(h as f32) * 0.5).max(10.0);
+        let src_raw = self.original.as_raw();
+        let stride = w as usize * 4;
 
-        let raw_pixels: Vec<u8> = (0..h)
-            .into_par_iter()
-            .flat_map(|y| {
-                let mut row = Vec::with_capacity(w as usize * 4);
+        out.as_mut()
+            .par_chunks_exact_mut(stride)
+            .enumerate()
+            .for_each(|(y, row)| {
                 let fy = y as f32;
+                let radius = (fy / h as f32) * max_r;
                 for x in 0..w {
                     let fx = x as f32;
-
-                    // Polar mapping: angle in [0, 2pi], radius in [0, max_r]
                     let angle = (fx / w as f32) * std::f32::consts::TAU;
-                    let radius = (fy / h as f32) * max_r;
-
                     let polar_x = cx + angle.cos() * radius;
                     let polar_y = cy + angle.sin() * radius;
 
-                    // Blend between Cartesian (fx, fy) and Polar (polar_x, polar_y)
                     let src_x = fx * (1.0 - t) + polar_x * t;
                     let src_y = fy * (1.0 - t) + polar_y * t;
 
-                    let color = drawing::sample_bilinear(&self.original, src_x, src_y);
-                    row.extend_from_slice(&color.0);
+                    let color = drawing::sample_bilinear_raw(src_raw, w, h, src_x, src_y);
+                    let dst_idx = x as usize * 4;
+                    row[dst_idx..dst_idx + 4].copy_from_slice(&color);
                 }
-                row
-            })
-            .collect();
-
-        if let Some(buf) = RgbaImage::from_raw(w, h, raw_pixels) {
-            *out = buf;
-        }
+            });
     }
 
     fn render_rollback_frame(&self, progress: f32, out: &mut RgbaImage) {
@@ -864,6 +861,7 @@ impl PuzzleSimulation for PolarUnrollPuzzle {
 // 47. MOIRE FRINGE ALIGNMENT
 // ============================================================================
 
+#[derive(Clone)]
 pub struct MoireInterferencePuzzle {
     original: RgbaImage,
     line_spacing: f32,
@@ -888,6 +886,7 @@ impl PuzzleSimulation for MoireInterferencePuzzle {
     fn update_source(&mut self, image: &RgbaImage) {
         self.original = image.clone();
     }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::MoireInterference
     }
@@ -903,37 +902,43 @@ impl PuzzleSimulation for MoireInterferencePuzzle {
         let h = self.original.height();
 
         if progress >= 0.9999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
+        if out.width() != w || out.height() != h {
+            *out = RgbaImage::new(w, h);
+        }
         let angle = self.max_angle * (1.0 - progress);
         let cos_a = angle.cos();
         let sin_a = angle.sin();
         let spacing = self.line_spacing;
         let opacity = 1.0 - progress;
+        let src_raw = self.original.as_raw();
+        let stride = w as usize * 4;
 
-        for y in 0..h {
-            let fy = y as f32;
-            for x in 0..w {
-                let fx = x as f32;
+        out.as_mut()
+            .par_chunks_exact_mut(stride)
+            .enumerate()
+            .for_each(|(y, row)| {
+                let fy = y as f32;
+                for x in 0..w {
+                    let fx = x as f32;
+                    let g1 = ((fx / spacing) * std::f32::consts::TAU).sin() * 0.5 + 0.5;
+                    let rot_x = fx * cos_a - fy * sin_a;
+                    let g2 = ((rot_x / spacing) * std::f32::consts::TAU).sin() * 0.5 + 0.5;
 
-                // Two overlapping grating patterns
-                let g1 = ((fx / spacing) * std::f32::consts::TAU).sin() * 0.5 + 0.5;
-                let rot_x = fx * cos_a - fy * sin_a;
-                let g2 = ((rot_x / spacing) * std::f32::consts::TAU).sin() * 0.5 + 0.5;
+                    let moire = g1 * g2;
+                    let shade = 1.0 - (1.0 - moire) * 0.65 * opacity;
 
-                let moire = g1 * g2; // non-linear interference fringe
-                let shade = 1.0 - (1.0 - moire) * 0.65 * opacity;
-
-                let orig = self.original.get_pixel(x, y);
-                let r = (orig.0[0] as f32 * shade) as u8;
-                let g = (orig.0[1] as f32 * shade) as u8;
-                let b = (orig.0[2] as f32 * shade) as u8;
-
-                out.put_pixel(x, y, Rgba([r, g, b, 255]));
-            }
-        }
+                    let orig = drawing::get_pixel_raw(src_raw, w, x, y as u32);
+                    let dst_idx = x as usize * 4;
+                    row[dst_idx] = (orig[0] as f32 * shade) as u8;
+                    row[dst_idx + 1] = (orig[1] as f32 * shade) as u8;
+                    row[dst_idx + 2] = (orig[2] as f32 * shade) as u8;
+                    row[dst_idx + 3] = 255;
+                }
+            });
     }
 
     fn render_rollback_frame(&self, progress: f32, out: &mut RgbaImage) {
@@ -945,6 +950,7 @@ impl PuzzleSimulation for MoireInterferencePuzzle {
 // 48. CONCENTRIC WATER RIPPLES
 // ============================================================================
 
+#[derive(Clone)]
 pub struct WaterRipplesPuzzle {
     original: RgbaImage,
     droplet_centers: Vec<(f32, f32, f32)>, // (x, y, start_delay)
@@ -976,6 +982,7 @@ impl PuzzleSimulation for WaterRipplesPuzzle {
     fn update_source(&mut self, image: &RgbaImage) {
         self.original = image.clone();
     }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::WaterRipples
     }
@@ -991,54 +998,65 @@ impl PuzzleSimulation for WaterRipplesPuzzle {
         let h = self.original.height();
 
         if progress >= 0.9999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
+        if out.width() != w || out.height() != h {
+            *out = RgbaImage::new(w, h);
+        }
         let decay = 1.0 - progress;
+        let src_raw = self.original.as_raw();
+        let stride = w as usize * 4;
 
-        for y in 0..h {
-            let fy = y as f32;
-            for x in 0..w {
-                let fx = x as f32;
+        out.as_mut()
+            .par_chunks_exact_mut(stride)
+            .enumerate()
+            .for_each(|(y, row)| {
+                let fy = y as f32;
+                for x in 0..w {
+                    let fx = x as f32;
 
-                let mut total_disp_x = 0.0f32;
-                let mut total_disp_y = 0.0f32;
+                    let mut total_disp_x = 0.0f32;
+                    let mut total_disp_y = 0.0f32;
 
-                for (cx, cy, delay) in &self.droplet_centers {
-                    let local_t = (progress - delay).max(0.0);
-                    let dx = fx - cx;
-                    let dy = fy - cy;
-                    let r = (dx * dx + dy * dy).sqrt();
+                    for (cx, cy, delay) in &self.droplet_centers {
+                        let local_t = (progress - delay).max(0.0);
+                        let dx = fx - cx;
+                        let dy = fy - cy;
+                        let r = (dx * dx + dy * dy).sqrt();
 
-                    let wave_speed = 350.0;
-                    let wavefront = local_t * wave_speed;
-                    let dist_to_wave = r - wavefront;
+                        let wave_speed = 350.0;
+                        let wavefront = local_t * wave_speed;
+                        let dist_to_wave = r - wavefront;
 
-                    if dist_to_wave.abs() < 60.0 {
-                        let envelope = (1.0 - dist_to_wave.abs() / 60.0) * decay;
-                        let wave_val = (dist_to_wave * 0.25).sin() * envelope * 18.0;
-                        if r > 1.0 {
-                            total_disp_x += (dx / r) * wave_val;
-                            total_disp_y += (dy / r) * wave_val;
+                        if dist_to_wave.abs() < 60.0 {
+                            let envelope = (1.0 - dist_to_wave.abs() / 60.0) * decay;
+                            let wave_val = (dist_to_wave * 0.25).sin() * envelope * 18.0;
+                            if r > 1.0 {
+                                total_disp_x += (dx / r) * wave_val;
+                                total_disp_y += (dy / r) * wave_val;
+                            }
                         }
                     }
+
+                    let mut color = drawing::sample_bilinear_raw(
+                        src_raw,
+                        w,
+                        h,
+                        fx + total_disp_x,
+                        fy + total_disp_y,
+                    );
+                    if (total_disp_x.abs() + total_disp_y.abs()) > 8.0 && decay > 0.1 {
+                        color[0] = color[0].saturating_add(30);
+                        color[1] = color[1].saturating_add(40);
+                        color[2] = color[2].saturating_add(55);
+                    }
+
+                    let dst_idx = x as usize * 4;
+                    row[dst_idx..dst_idx + 4].copy_from_slice(&color);
                 }
-
-                let src_x = fx + total_disp_x;
-                let src_y = fy + total_disp_y;
-
-                let mut color = drawing::sample_bilinear(&self.original, src_x, src_y);
-                // Highlight ripple specular gleam
-                if (total_disp_x.abs() + total_disp_y.abs()) > 8.0 && decay > 0.1 {
-                    color.0[0] = color.0[0].saturating_add(30);
-                    color.0[1] = color.0[1].saturating_add(40);
-                    color.0[2] = color.0[2].saturating_add(55);
-                }
-
-                out.put_pixel(x, y, color);
-            }
-        }
+            });
     }
 
     fn render_rollback_frame(&self, progress: f32, out: &mut RgbaImage) {

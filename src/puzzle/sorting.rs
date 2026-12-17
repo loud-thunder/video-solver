@@ -2,12 +2,13 @@ use image::{Rgba, RgbaImage};
 use rand::{seq::SliceRandom, Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
-use super::{PuzzleKind, PuzzleSimulation};
+use super::{drawing, PuzzleKind, PuzzleSimulation};
 
 // ============================================================================
 // 9. STRIP SORT (QUICKSORT ON IMAGE STRIPS)
 // ============================================================================
 
+#[derive(Clone)]
 pub struct StripSortPuzzle {
     original: RgbaImage,
     num_strips: usize,
@@ -78,6 +79,7 @@ impl StripSortPuzzle {
 
 impl PuzzleSimulation for StripSortPuzzle {
     fn update_source(&mut self, image: &RgbaImage) { self.original = image.clone(); }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::StripSort
     }
@@ -206,6 +208,7 @@ impl PuzzleSimulation for StripSortPuzzle {
 // 10. HILBERT CURVE SORT
 // ============================================================================
 
+#[derive(Clone)]
 pub struct HilbertCurvePuzzle {
     original: RgbaImage,
     order: usize,
@@ -288,6 +291,7 @@ impl HilbertCurvePuzzle {
 
 impl PuzzleSimulation for HilbertCurvePuzzle {
     fn update_source(&mut self, image: &RgbaImage) { self.original = image.clone(); }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::HilbertCurveSort
     }
@@ -441,6 +445,7 @@ impl PuzzleSimulation for HilbertCurvePuzzle {
 // 11. VORONOI SHATTERED GLASS
 // ============================================================================
 
+#[derive(Clone)]
 pub struct VoronoiShardsPuzzle {
     original: RgbaImage,
     seed_points: Vec<(f32, f32)>,
@@ -490,6 +495,7 @@ impl VoronoiShardsPuzzle {
 
 impl PuzzleSimulation for VoronoiShardsPuzzle {
     fn update_source(&mut self, image: &RgbaImage) { self.original = image.clone(); }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::VoronoiShards
     }
@@ -505,7 +511,7 @@ impl PuzzleSimulation for VoronoiShardsPuzzle {
 
     fn render_frame(&self, progress: f32, out: &mut RgbaImage) {
         if progress >= 0.999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
@@ -515,9 +521,16 @@ impl PuzzleSimulation for VoronoiShardsPuzzle {
         let target_f = progress * total as f32;
 
         // Background
-        for px in out.pixels_mut() {
-            *px = Rgba([14, 16, 22, 255]);
+        drawing::fill_solid_raw(out, [14, 16, 22, 255]);
+
+        let mut order_of_seed = vec![0usize; self.seed_points.len()];
+        for (pos, &seed_idx) in self.solve_order.iter().enumerate() {
+            if seed_idx < order_of_seed.len() {
+                order_of_seed[seed_idx] = pos;
+            }
         }
+        let src_raw = self.original.as_raw();
+        let dst_raw = out.as_mut();
 
         // For each pixel, find nearest Voronoi seed
         for y in 0..h {
@@ -529,7 +542,7 @@ impl PuzzleSimulation for VoronoiShardsPuzzle {
                 let mut best_seed = 0;
 
                 for (idx, &(sx, sy)) in self.seed_points.iter().enumerate() {
-                    let d = (px - sx).powi(2) + (py - sy).powi(2);
+                    let d = (px - sx) * (px - sx) + (py - sy) * (py - sy);
                     if d < min_dist_sq {
                         min_dist_sq = d;
                         best_seed = idx;
@@ -537,7 +550,7 @@ impl PuzzleSimulation for VoronoiShardsPuzzle {
                 }
 
                 // Determine if this seed is in motion
-                let order_pos = self.solve_order.iter().position(|&s| s == best_seed).unwrap_or(0);
+                let order_pos = order_of_seed[best_seed];
                 let p = (target_f - order_pos as f32).clamp(0.0, 1.0);
                 let ease = p * p * (3.0 - 2.0 * p);
 
@@ -560,16 +573,13 @@ impl PuzzleSimulation for VoronoiShardsPuzzle {
                 let dst_y = (sy + cur_dy + ry).round() as i32;
 
                 if dst_x >= 0 && dst_x < w as i32 && dst_y >= 0 && dst_y < h as i32 {
-                    let mut color = *self.original.get_pixel(x, y);
-                    if ease < 0.999 {
-                        // Glass shard edge sheen
-                        if min_dist_sq.sqrt() < 3.0 {
-                            color.0[0] = color.0[0].saturating_add(60);
-                            color.0[1] = color.0[1].saturating_add(60);
-                            color.0[2] = color.0[2].saturating_add(90);
-                        }
+                    let mut color = drawing::get_pixel_raw(src_raw, w, x, y);
+                    if ease < 0.999 && min_dist_sq < 9.0 {
+                        color[0] = color[0].saturating_add(60);
+                        color[1] = color[1].saturating_add(60);
+                        color[2] = color[2].saturating_add(90);
                     }
-                    out.put_pixel(dst_x as u32, dst_y as u32, color);
+                    drawing::put_pixel_raw(dst_raw, w, dst_x as u32, dst_y as u32, color);
                 }
             }
         }
@@ -577,7 +587,7 @@ impl PuzzleSimulation for VoronoiShardsPuzzle {
 
     fn render_rollback_frame(&self, progress: f32, out: &mut RgbaImage) {
         if progress <= 0.001 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
@@ -646,6 +656,7 @@ impl PuzzleSimulation for VoronoiShardsPuzzle {
 // 12. QUADTREE RECURSIVE SPLIT
 // ============================================================================
 
+#[derive(Clone)]
 pub struct QuadtreeUnfoldPuzzle {
     original: RgbaImage,
     split_sequence: Vec<(u32, u32, u32, u32)>, // (x, y, w, h)
@@ -706,6 +717,7 @@ impl QuadtreeUnfoldPuzzle {
 
 impl PuzzleSimulation for QuadtreeUnfoldPuzzle {
     fn update_source(&mut self, image: &RgbaImage) { self.original = image.clone(); }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::QuadtreeUnfold
     }
@@ -721,7 +733,7 @@ impl PuzzleSimulation for QuadtreeUnfoldPuzzle {
 
     fn render_frame(&self, progress: f32, out: &mut RgbaImage) {
         if progress >= 0.999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
@@ -729,7 +741,7 @@ impl PuzzleSimulation for QuadtreeUnfoldPuzzle {
         let target_step = (progress * total as f32).floor() as usize;
 
         // Render leaf blocks
-        *out = self.original.clone();
+        drawing::copy_image_raw(&self.original, out);
 
         // For blocks not yet split, fill with average color
         for i in (target_step..total).rev() {
@@ -745,14 +757,14 @@ impl PuzzleSimulation for QuadtreeUnfoldPuzzle {
 
     fn render_rollback_frame(&self, progress: f32, out: &mut RgbaImage) {
         if progress <= 0.001 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
         let total = self.total_steps();
         let target_step = ((1.0 - progress) * total as f32).floor() as usize;
 
-        *out = self.original.clone();
+        drawing::copy_image_raw(&self.original, out);
 
         for i in (target_step..total).rev() {
             let (x, y, w, h) = self.split_sequence[i];
@@ -770,6 +782,7 @@ impl PuzzleSimulation for QuadtreeUnfoldPuzzle {
 // 40. RADIX LSD COLOR SORT
 // ============================================================================
 
+#[derive(Clone)]
 pub struct RadixSortPuzzle {
     original: RgbaImage,
     num_strips: usize,
@@ -819,6 +832,7 @@ impl PuzzleSimulation for RadixSortPuzzle {
     fn update_source(&mut self, image: &RgbaImage) {
         self.original = image.clone();
     }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::RadixSort
     }
@@ -836,7 +850,7 @@ impl PuzzleSimulation for RadixSortPuzzle {
         let h = self.original.height();
 
         if progress >= 0.9999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
@@ -902,6 +916,7 @@ impl PuzzleSimulation for RadixSortPuzzle {
 // 41. BINARY MAX-HEAP SIFT
 // ============================================================================
 
+#[derive(Clone)]
 pub struct HeapSortPuzzle {
     original: RgbaImage,
     num_blocks: usize,
@@ -973,6 +988,7 @@ impl PuzzleSimulation for HeapSortPuzzle {
     fn update_source(&mut self, image: &RgbaImage) {
         self.original = image.clone();
     }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::HeapSort
     }
@@ -989,7 +1005,7 @@ impl PuzzleSimulation for HeapSortPuzzle {
         let h = self.original.height();
 
         if progress >= 0.9999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
@@ -1051,6 +1067,7 @@ impl PuzzleSimulation for HeapSortPuzzle {
 // 42. MERGE SORT RECURSIVE ZIP
 // ============================================================================
 
+#[derive(Clone)]
 pub struct MergeSortPuzzle {
     original: RgbaImage,
     num_strips: usize,
@@ -1116,6 +1133,7 @@ impl PuzzleSimulation for MergeSortPuzzle {
     fn update_source(&mut self, image: &RgbaImage) {
         self.original = image.clone();
     }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::MergeSort
     }
@@ -1133,7 +1151,7 @@ impl PuzzleSimulation for MergeSortPuzzle {
         let h = self.original.height();
 
         if progress >= 0.9999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
@@ -1191,6 +1209,7 @@ impl PuzzleSimulation for MergeSortPuzzle {
 // 43. PEANO SPACE-FILLING CURVE
 // ============================================================================
 
+#[derive(Clone)]
 pub struct PeanoCurvePuzzle {
     original: RgbaImage,
     order: usize,
@@ -1253,6 +1272,7 @@ impl PuzzleSimulation for PeanoCurvePuzzle {
     fn update_source(&mut self, image: &RgbaImage) {
         self.original = image.clone();
     }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::PeanoCurve
     }
@@ -1268,7 +1288,7 @@ impl PuzzleSimulation for PeanoCurvePuzzle {
         let h = self.original.height();
 
         if progress >= 0.9999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
@@ -1320,6 +1340,7 @@ impl PuzzleSimulation for PeanoCurvePuzzle {
 // 44. BITONIC SORTING NETWORK
 // ============================================================================
 
+#[derive(Clone)]
 pub struct BitonicSortPuzzle {
     original: RgbaImage,
     strips: usize,
@@ -1371,6 +1392,7 @@ impl PuzzleSimulation for BitonicSortPuzzle {
     fn update_source(&mut self, image: &RgbaImage) {
         self.original = image.clone();
     }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::BitonicSort
     }
@@ -1388,7 +1410,7 @@ impl PuzzleSimulation for BitonicSortPuzzle {
         let h = self.original.height();
 
         if progress >= 0.9999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 

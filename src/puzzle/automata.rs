@@ -1,6 +1,7 @@
 use image::{Rgba, RgbaImage};
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
+use rayon::prelude::*;
 
 use super::{drawing, PuzzleKind, PuzzleSimulation};
 
@@ -8,6 +9,7 @@ use super::{drawing, PuzzleKind, PuzzleSimulation};
 // 32. CONWAY'S GAME OF LIFE
 // ============================================================================
 
+#[derive(Clone)]
 pub struct ConwayLifePuzzle {
     original: RgbaImage,
     grid_size: usize,
@@ -85,6 +87,7 @@ impl PuzzleSimulation for ConwayLifePuzzle {
     fn update_source(&mut self, image: &RgbaImage) {
         self.original = image.clone();
     }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::ConwayLife
     }
@@ -100,46 +103,45 @@ impl PuzzleSimulation for ConwayLifePuzzle {
         let h = self.original.height();
 
         if progress >= 0.9999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
+        if out.width() != w || out.height() != h {
+            *out = RgbaImage::new(w, h);
+        }
         let cell_w = w as f32 / self.grid_size as f32;
         let cell_h = h as f32 / self.grid_size as f32;
+        let src_raw = self.original.as_raw();
+        let stride = w as usize * 4;
 
-        for gy in 0..self.grid_size {
-            let y0 = (gy as f32 * cell_h) as u32;
-            let y1 = (((gy + 1) as f32 * cell_h) as u32).min(h);
+        out.as_mut()
+            .par_chunks_exact_mut(stride)
+            .enumerate()
+            .for_each(|(y, row)| {
+                let gy = ((y as f32 / cell_h) as usize).min(self.grid_size - 1);
+                let y0 = (gy as f32 * cell_h) as u32;
+                let is_y0 = y as u32 == y0;
+                let row_off = y * stride;
 
-            for gx in 0..self.grid_size {
-                let x0 = (gx as f32 * cell_w) as u32;
-                let x1 = (((gx + 1) as f32 * cell_w) as u32).min(w);
-
-                let thresh = self.activation_thresholds[gy * self.grid_size + gx];
-                let is_revealed = progress >= thresh;
-
-                if is_revealed {
-                    for y in y0..y1 {
+                for gx in 0..self.grid_size {
+                    let x0 = (gx as f32 * cell_w) as u32;
+                    let x1 = (((gx + 1) as f32 * cell_w) as u32).min(w);
+                    let thresh = self.activation_thresholds[gy * self.grid_size + gx];
+                    if progress >= thresh {
+                        let start = x0 as usize * 4;
+                        let end = x1 as usize * 4;
+                        row[start..end].copy_from_slice(&src_raw[row_off + start..row_off + end]);
+                    } else {
                         for x in x0..x1 {
-                            out.put_pixel(x, y, *self.original.get_pixel(x, y));
-                        }
-                    }
-                } else {
-                    // Cellular matrix glow grid
-                    for y in y0..y1 {
-                        for x in x0..x1 {
-                            let border = x == x0 || y == y0;
-                            let color = if border {
-                                Rgba([20, 60, 30, 255])
-                            } else {
-                                Rgba([10, 22, 14, 255])
-                            };
-                            out.put_pixel(x, y, color);
+                            let border = x == x0 || is_y0;
+                            let color = if border { [20, 60, 30, 255] } else { [10, 22, 14, 255] };
+                            let dst_idx = x as usize * 4;
+                            row[dst_idx..dst_idx + 4].copy_from_slice(&color);
                         }
                     }
                 }
-            }
-        }
+            });
     }
 
     fn render_rollback_frame(&self, progress: f32, out: &mut RgbaImage) {
@@ -151,6 +153,7 @@ impl PuzzleSimulation for ConwayLifePuzzle {
 // 33. LANGTON'S ANT HIGHWAY
 // ============================================================================
 
+#[derive(Clone)]
 pub struct LangtonsAntPuzzle {
     original: RgbaImage,
     visit_times: Vec<f32>,
@@ -225,6 +228,7 @@ impl PuzzleSimulation for LangtonsAntPuzzle {
     fn update_source(&mut self, image: &RgbaImage) {
         self.original = image.clone();
     }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::LangtonsAnt
     }
@@ -240,7 +244,7 @@ impl PuzzleSimulation for LangtonsAntPuzzle {
         let h = self.original.height();
 
         if progress >= 0.9999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
@@ -284,6 +288,7 @@ impl PuzzleSimulation for LangtonsAntPuzzle {
 // 34. REACTION-DIFFUSION TURING WAVES
 // ============================================================================
 
+#[derive(Clone)]
 pub struct ReactionDiffusionPuzzle {
     original: RgbaImage,
     freq_u: f32,
@@ -308,6 +313,7 @@ impl PuzzleSimulation for ReactionDiffusionPuzzle {
     fn update_source(&mut self, image: &RgbaImage) {
         self.original = image.clone();
     }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::ReactionDiffusion
     }
@@ -323,32 +329,37 @@ impl PuzzleSimulation for ReactionDiffusionPuzzle {
         let h = self.original.height();
 
         if progress >= 0.9999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
+        if out.width() != w || out.height() != h {
+            *out = RgbaImage::new(w, h);
+        }
         let blend = progress * progress * (3.0 - 2.0 * progress);
         let t_inv = 1.0 - progress;
+        let src_raw = self.original.as_raw();
+        let stride = w as usize * 4;
 
-        for y in 0..h {
-            let fy = y as f32;
-            for x in 0..w {
-                let fx = x as f32;
+        out.as_mut()
+            .par_chunks_exact_mut(stride)
+            .enumerate()
+            .for_each(|(y, row)| {
+                let fy = y as f32;
+                for x in 0..w {
+                    let fx = x as f32;
+                    let u = (fx * self.freq_u).sin() * (fy * self.freq_u).cos();
+                    let v = ((fx + fy) * self.freq_v * 0.707).sin();
+                    let morphogen = ((u * 0.6 + v * 0.4) * 128.0 + 128.0).clamp(0.0, 255.0) as u8;
 
-                // Gray-Scott activator-inhibitor Turing pattern approximation
-                let u = (fx * self.freq_u).sin() * (fy * self.freq_u).cos();
-                let v = ((fx + fy) * self.freq_v * 0.707).sin();
-                let morphogen = ((u * 0.6 + v * 0.4) * 128.0 + 128.0).clamp(0.0, 255.0) as u8;
-
-                let orig = self.original.get_pixel(x, y);
-
-                let r = ((orig.0[0] as f32 * blend) + (morphogen as f32 * 0.9 * t_inv)) as u8;
-                let g = ((orig.0[1] as f32 * blend) + (morphogen as f32 * 0.5 * t_inv)) as u8;
-                let b = ((orig.0[2] as f32 * blend) + (morphogen as f32 * 1.1 * t_inv).min(255.0)) as u8;
-
-                out.put_pixel(x, y, Rgba([r, g, b, 255]));
-            }
-        }
+                    let orig = drawing::get_pixel_raw(src_raw, w, x, y as u32);
+                    let dst_idx = x as usize * 4;
+                    row[dst_idx] = ((orig[0] as f32 * blend) + (morphogen as f32 * 0.9 * t_inv)) as u8;
+                    row[dst_idx + 1] = ((orig[1] as f32 * blend) + (morphogen as f32 * 0.5 * t_inv)) as u8;
+                    row[dst_idx + 2] = ((orig[2] as f32 * blend) + (morphogen as f32 * 1.1 * t_inv).min(255.0)) as u8;
+                    row[dst_idx + 3] = 255;
+                }
+            });
     }
 
     fn render_rollback_frame(&self, progress: f32, out: &mut RgbaImage) {
@@ -360,6 +371,7 @@ impl PuzzleSimulation for ReactionDiffusionPuzzle {
 // 35. MANDELBROT ITERATION DISSOLVE
 // ============================================================================
 
+#[derive(Clone)]
 pub struct MandelbrotFractalPuzzle {
     original: RgbaImage,
     max_iter: usize,
@@ -379,6 +391,7 @@ impl PuzzleSimulation for MandelbrotFractalPuzzle {
     fn update_source(&mut self, image: &RgbaImage) {
         self.original = image.clone();
     }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::MandelbrotFractal
     }
@@ -394,40 +407,52 @@ impl PuzzleSimulation for MandelbrotFractalPuzzle {
         let h = self.original.height();
 
         if progress >= 0.9999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
-        let cur_iter = (progress * self.max_iter as f32) as usize;
-
-        for y in 0..h {
-            let cy = (y as f32 / h as f32) * 2.4 - 1.2;
-            for x in 0..w {
-                let cx = (x as f32 / w as f32) * 3.2 - 2.2;
-
-                let mut zx = 0.0f32;
-                let mut zy = 0.0f32;
-                let mut iter = 0;
-
-                while zx * zx + zy * zy <= 4.0 && iter < self.max_iter {
-                    let tmp = zx * zx - zy * zy + cx;
-                    zy = 2.0 * zx * zy + cy;
-                    zx = tmp;
-                    iter += 1;
-                }
-
-                if iter <= cur_iter || progress >= 0.95 {
-                    out.put_pixel(x, y, *self.original.get_pixel(x, y));
-                } else {
-                    // Electric psychedelic escape band palette
-                    let norm = iter as f32 / self.max_iter as f32;
-                    let r = ((norm * 6.28).sin() * 127.0 + 128.0) as u8;
-                    let g = (((norm * 6.28) + 2.09).sin() * 127.0 + 128.0) as u8;
-                    let b = (((norm * 6.28) + 4.18).sin() * 127.0 + 128.0) as u8;
-                    out.put_pixel(x, y, Rgba([r / 2, g / 2, b / 2, 255]));
-                }
-            }
+        if out.width() != w || out.height() != h {
+            *out = RgbaImage::new(w, h);
         }
+        let cur_iter = (progress * self.max_iter as f32) as usize;
+        let src_raw = self.original.as_raw();
+        let stride = w as usize * 4;
+
+        out.as_mut()
+            .par_chunks_exact_mut(stride)
+            .enumerate()
+            .for_each(|(y, row)| {
+                let cy = (y as f32 / h as f32) * 2.4 - 1.2;
+                for x in 0..w {
+                    let cx = (x as f32 / w as f32) * 3.2 - 2.2;
+
+                    let mut zx = 0.0f32;
+                    let mut zy = 0.0f32;
+                    let mut iter = 0;
+
+                    while zx * zx + zy * zy <= 4.0 && iter < self.max_iter {
+                        let tmp = zx * zx - zy * zy + cx;
+                        zy = 2.0 * zx * zy + cy;
+                        zx = tmp;
+                        iter += 1;
+                    }
+
+                    let dst_idx = x as usize * 4;
+                    if iter <= cur_iter || progress >= 0.95 {
+                        let orig = drawing::get_pixel_raw(src_raw, w, x, y as u32);
+                        row[dst_idx..dst_idx + 4].copy_from_slice(&orig);
+                    } else {
+                        let norm = iter as f32 / self.max_iter as f32;
+                        let r = ((norm * 6.28).sin() * 127.0 + 128.0) as u8;
+                        let g = (((norm * 6.28) + 2.09).sin() * 127.0 + 128.0) as u8;
+                        let b = (((norm * 6.28) + 4.18).sin() * 127.0 + 128.0) as u8;
+                        row[dst_idx] = r / 2;
+                        row[dst_idx + 1] = g / 2;
+                        row[dst_idx + 2] = b / 2;
+                        row[dst_idx + 3] = 255;
+                    }
+                }
+            });
     }
 
     fn render_rollback_frame(&self, progress: f32, out: &mut RgbaImage) {
@@ -439,6 +464,7 @@ impl PuzzleSimulation for MandelbrotFractalPuzzle {
 // 36. L-SYSTEM BOTANICAL BLOOM
 // ============================================================================
 
+#[derive(Clone)]
 pub struct LSystemBloomPuzzle {
     original: RgbaImage,
     branches: Vec<(f32, f32, f32, f32, f32)>, // (x0, y0, x1, y1, reveal_time)
@@ -493,6 +519,7 @@ impl PuzzleSimulation for LSystemBloomPuzzle {
     fn update_source(&mut self, image: &RgbaImage) {
         self.original = image.clone();
     }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::LSystemBloom
     }
@@ -508,7 +535,7 @@ impl PuzzleSimulation for LSystemBloomPuzzle {
         let h = self.original.height();
 
         if progress >= 0.9999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
@@ -586,6 +613,7 @@ impl PuzzleSimulation for LSystemBloomPuzzle {
 // 37. FOREST FIRE PERCOLATION
 // ============================================================================
 
+#[derive(Clone)]
 pub struct ForestFirePuzzle {
     original: RgbaImage,
     burn_times: Vec<f32>,
@@ -630,6 +658,7 @@ impl PuzzleSimulation for ForestFirePuzzle {
     fn update_source(&mut self, image: &RgbaImage) {
         self.original = image.clone();
     }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::ForestFire
     }
@@ -645,7 +674,7 @@ impl PuzzleSimulation for ForestFirePuzzle {
         let h = self.original.height();
 
         if progress >= 0.9999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
@@ -699,6 +728,7 @@ impl PuzzleSimulation for ForestFirePuzzle {
 // 38. WIREWORLD LOGIC PULSES
 // ============================================================================
 
+#[derive(Clone)]
 pub struct WireworldPuzzle {
     original: RgbaImage,
     channels: usize,
@@ -718,6 +748,7 @@ impl PuzzleSimulation for WireworldPuzzle {
     fn update_source(&mut self, image: &RgbaImage) {
         self.original = image.clone();
     }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::Wireworld
     }
@@ -733,7 +764,7 @@ impl PuzzleSimulation for WireworldPuzzle {
         let h = self.original.height();
 
         if progress >= 0.9999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
@@ -783,6 +814,7 @@ impl PuzzleSimulation for WireworldPuzzle {
 // 39. CYCLIC CELLULAR AUTOMATON
 // ============================================================================
 
+#[derive(Clone)]
 pub struct CyclicAutomatonPuzzle {
     original: RgbaImage,
     states: usize,
@@ -807,6 +839,7 @@ impl PuzzleSimulation for CyclicAutomatonPuzzle {
     fn update_source(&mut self, image: &RgbaImage) {
         self.original = image.clone();
     }
+    fn clone_box(&self) -> Box<dyn PuzzleSimulation> { Box::new(self.clone()) }
     fn kind(&self) -> PuzzleKind {
         PuzzleKind::CyclicAutomaton
     }
@@ -822,41 +855,47 @@ impl PuzzleSimulation for CyclicAutomatonPuzzle {
         let h = self.original.height();
 
         if progress >= 0.9999 {
-            *out = self.original.clone();
+            drawing::copy_image_raw(&self.original, out);
             return;
         }
 
+        if out.width() != w || out.height() != h {
+            *out = RgbaImage::new(w, h);
+        }
         let blend = progress * progress * (3.0 - 2.0 * progress);
         let cx = w as f32 * 0.5;
         let cy = h as f32 * 0.5;
+        let src_raw = self.original.as_raw();
+        let stride = w as usize * 4;
 
-        for y in 0..h {
-            let dy = y as f32 - cy;
-            for x in 0..w {
-                let dx = x as f32 - cx;
-                let r = (dx * dx + dy * dy).sqrt();
-                let angle = dy.atan2(dx);
+        out.as_mut()
+            .par_chunks_exact_mut(stride)
+            .enumerate()
+            .for_each(|(y, row)| {
+                let dy = y as f32 - cy;
+                for x in 0..w {
+                    let dx = x as f32 - cx;
+                    let r = (dx * dx + dy * dy).sqrt();
+                    let angle = dy.atan2(dx);
 
-                // Multi-armed spiral state pattern
-                let spiral_val = ((r * self.spiral_freq - angle * 4.0).rem_euclid(std::f32::consts::TAU)
-                    / std::f32::consts::TAU)
-                    * self.states as f32;
-                let state_idx = spiral_val as usize % self.states;
+                    let spiral_val = ((r * self.spiral_freq - angle * 4.0).rem_euclid(std::f32::consts::TAU)
+                        / std::f32::consts::TAU)
+                        * self.states as f32;
+                    let state_idx = spiral_val as usize % self.states;
 
-                let hue = (state_idx as f32 / self.states as f32) * std::f32::consts::TAU;
-                let cr = (hue.sin() * 127.0 + 128.0) as u8;
-                let cg = ((hue + 2.09).sin() * 127.0 + 128.0) as u8;
-                let cb = ((hue + 4.18).sin() * 127.0 + 128.0) as u8;
+                    let hue = (state_idx as f32 / self.states as f32) * std::f32::consts::TAU;
+                    let cr = (hue.sin() * 127.0 + 128.0) as u8;
+                    let cg = ((hue + 2.09).sin() * 127.0 + 128.0) as u8;
+                    let cb = ((hue + 4.18).sin() * 127.0 + 128.0) as u8;
 
-                let orig = self.original.get_pixel(x, y);
-
-                let r_out = ((orig.0[0] as f32 * blend) + (cr as f32 * (1.0 - blend))) as u8;
-                let g_out = ((orig.0[1] as f32 * blend) + (cg as f32 * (1.0 - blend))) as u8;
-                let b_out = ((orig.0[2] as f32 * blend) + (cb as f32 * (1.0 - blend))) as u8;
-
-                out.put_pixel(x, y, Rgba([r_out, g_out, b_out, 255]));
-            }
-        }
+                    let orig = drawing::get_pixel_raw(src_raw, w, x, y as u32);
+                    let dst_idx = x as usize * 4;
+                    row[dst_idx] = ((orig[0] as f32 * blend) + (cr as f32 * (1.0 - blend))) as u8;
+                    row[dst_idx + 1] = ((orig[1] as f32 * blend) + (cg as f32 * (1.0 - blend))) as u8;
+                    row[dst_idx + 2] = ((orig[2] as f32 * blend) + (cb as f32 * (1.0 - blend))) as u8;
+                    row[dst_idx + 3] = 255;
+                }
+            });
     }
 
     fn render_rollback_frame(&self, progress: f32, out: &mut RgbaImage) {

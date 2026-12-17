@@ -194,6 +194,74 @@ pub fn sample_bilinear(img: &RgbaImage, x: f32, y: f32) -> Rgba<u8> {
     Rgba(out)
 }
 
+/// Bilinear interpolation sampler directly on raw RGBA slice (no per-pixel bounds checks)
+#[inline(always)]
+pub fn sample_bilinear_raw(src: &[u8], w: u32, h: u32, x: f32, y: f32) -> [u8; 4] {
+    let wf = w as f32;
+    let hf = h as f32;
+
+    let x = x.clamp(0.0, wf - 1.001);
+    let y = y.clamp(0.0, hf - 1.001);
+
+    let x0 = x.floor() as usize;
+    let y0 = y.floor() as usize;
+    let x1 = (x0 + 1).min(w as usize - 1);
+    let y1 = (y0 + 1).min(h as usize - 1);
+
+    let fx = x - x0 as f32;
+    let fy = y - y0 as f32;
+    let inv_fx = 1.0 - fx;
+    let inv_fy = 1.0 - fy;
+
+    let w_usize = w as usize;
+    let i00 = (y0 * w_usize + x0) * 4;
+    let i10 = (y0 * w_usize + x1) * 4;
+    let i01 = (y1 * w_usize + x0) * 4;
+    let i11 = (y1 * w_usize + x1) * 4;
+
+    let mut out = [0u8; 4];
+    for c in 0..4 {
+        let v0 = src[i00 + c] as f32 * inv_fx + src[i10 + c] as f32 * fx;
+        let v1 = src[i01 + c] as f32 * inv_fx + src[i11 + c] as f32 * fx;
+        let v = v0 * inv_fy + v1 * fy;
+        out[c] = v.round().clamp(0.0, 255.0) as u8;
+    }
+
+    out
+}
+
+/// Copy `src` into `dst` in-place when dimensions match, avoiding heap allocation
+#[inline]
+pub fn copy_image_raw(src: &RgbaImage, dst: &mut RgbaImage) {
+    if src.width() == dst.width() && src.height() == dst.height() {
+        dst.as_mut().copy_from_slice(src.as_raw());
+    } else {
+        *dst = src.clone();
+    }
+}
+
+/// Fill `dst` with a solid RGBA color in-place without reallocating
+#[inline]
+pub fn fill_solid_raw(dst: &mut RgbaImage, rgba: [u8; 4]) {
+    for px in dst.as_mut().chunks_exact_mut(4) {
+        px.copy_from_slice(&rgba);
+    }
+}
+
+/// Read an RGBA pixel from a raw slice
+#[inline(always)]
+pub fn get_pixel_raw(src: &[u8], w: u32, x: u32, y: u32) -> [u8; 4] {
+    let idx = ((y * w + x) * 4) as usize;
+    [src[idx], src[idx + 1], src[idx + 2], src[idx + 3]]
+}
+
+/// Write an RGBA pixel to a raw slice
+#[inline(always)]
+pub fn put_pixel_raw(dst: &mut [u8], w: u32, x: u32, y: u32, rgba: [u8; 4]) {
+    let idx = ((y * w + x) * 4) as usize;
+    dst[idx..idx + 4].copy_from_slice(&rgba);
+}
+
 /// Fast blit of an image block onto another with bounds checking
 #[allow(dead_code)]
 pub fn blit_rect(

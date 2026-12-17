@@ -183,7 +183,7 @@ $$
 \text{Solve Rate} = \frac{N_{\text{steps}}}{D_{\text{solve}}} \quad \left[\frac{\text{moves}}{\text{second}}\right]
 $$
 
-- Durations range from **0.1 seconds up to 7 minutes (420.0s)** with unrounded sub-second precision.
+- Durations range from **0.1 seconds up to 60 minutes (3600.0s)** with unrounded sub-second precision.
 - Sub-step progress is continuously smoothed per frame via user-selected easing curves:
   - **Cubic Ease-In-Out**: Smooth acceleration and gentle settling.
   - **Exponential Accelerate**: Rapid kinetic crescendo.
