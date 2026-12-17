@@ -216,7 +216,7 @@ Download the pre-compiled macOS (Apple Silicon arm64) binary directly from GitHu
 
 ```bash
 mkdir -p ~/.local/bin && \
-curl -fsSL https://github.com/loud-thunder/video-solver/releases/download/v1.1.0/video-solver -o ~/.local/bin/video-solver && \
+curl -fsSL https://github.com/loud-thunder/video-solver/releases/download/v1.2.0/video-solver -o ~/.local/bin/video-solver && \
 chmod +x ~/.local/bin/video-solver
 ```
 
@@ -320,7 +320,7 @@ cargo run --release -- --cli \
 | `--cli` | *flag* | Runs headless without launching the egui GUI | Disabled |
 | `--input` | `<path>` | Path to image or video file (`.png`, `.jpg`, `.mp4`, `.mov`, etc.) | Procedural Mandala |
 | `--puzzle` | `<name\|1-52>` | Puzzle name substring or numeric index `1..=52` | `1` |
-| `--duration` | `<sec\|M:SS>` | Total video duration up to `7:00` (e.g. `5:57`, `90`, `7:00`) | `30.0` |
+| `--duration` | `<sec\|M:SS>` | Total video duration up to `60:00` (e.g. `90`, `5:57`, `60:00`) | `30.0` |
 | `--complexity` | `<1-20>` | Puzzle density and subdivision complexity | `10` |
 | `--video-loop` | `<loop\|bounce>` | Texture playback mode: `loop` ($0 \to 100$) or `bounce` ($0 \to 100 \to 0$) | `loop` |
 | `--video-speed` | `<float>` | Source video playback speed multiplier (`0.5`, `1.0`, `2.0`) | `1.0` |

@@ -669,6 +669,9 @@ enum SourceBatchMode<'a> {
     _Phantom(std::marker::PhantomData<&'a ()>),
 }
 
+/// Per-frame batch entry: `(frame index, source media index, unique-frame slot)`
+type FrameEntry = (u32, usize, usize);
+
 /// Prepare source frames and simulation clones for a batch of frame indices,
 /// enabling full parallel rendering even when consecutive frames use different video frames.
 fn prepare_batch_sources(
@@ -681,7 +684,7 @@ fn prepare_batch_sources(
     streamer: &mut Option<&mut VideoFrameStreamer>,
     resized_cache: &mut std::collections::HashMap<usize, Arc<RgbaImage>>,
     last_media_idx: &mut usize,
-) -> Result<(Vec<(u32, usize, usize)>, SourceBatchMode<'static>)> {
+) -> Result<(Vec<FrameEntry>, SourceBatchMode<'static>)> {
     let stream_fps = streamer.as_ref().map(|s| s.fps);
     let mut frame_entries = Vec::with_capacity(batch_indices.len());
     let mut unique_indices: Vec<usize> = Vec::new();

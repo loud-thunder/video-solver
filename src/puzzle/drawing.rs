@@ -243,7 +243,7 @@ pub fn copy_image_raw(src: &RgbaImage, dst: &mut RgbaImage) {
 /// Fill `dst` with a solid RGBA color in-place without reallocating
 #[inline]
 pub fn fill_solid_raw(dst: &mut RgbaImage, rgba: [u8; 4]) {
-    for px in dst.as_mut().chunks_exact_mut(4) {
+    for px in dst.as_mut().chunks_mut(4) {
         px.copy_from_slice(&rgba);
     }
 }
