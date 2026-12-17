@@ -728,6 +728,9 @@ fn prepare_batch_sources(
             }
         }
     } else {
+        if resized_cache.len() + unique_indices.len() > 320 {
+            resized_cache.clear();
+        }
         let missing: Vec<usize> = unique_indices
             .iter()
             .copied()
@@ -741,9 +744,6 @@ fn prepare_batch_sources(
                     (m_idx, Arc::new(resized))
                 })
                 .collect();
-            if resized_cache.len() + newly_resized.len() > 320 {
-                resized_cache.clear();
-            }
             for (m_idx, arc_img) in newly_resized {
                 resized_cache.insert(m_idx, arc_img);
             }
